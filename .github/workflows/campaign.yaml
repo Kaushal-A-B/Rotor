@@ -1,0 +1,83 @@
+name: campaign
+# The large verification campaigns, run as many parallel jobs: every RTL mutant of tools/mutate_fast.py against the recorded runs and random stimulus, and
+# stuck-at faults on the output pins of the submitted netlist (tools/gl_fast/fault_ci.sh). A push of campaign/run.txt to v3 starts it; the numbers in that
+# file say how big. Each job prints its result lines to the log (prefix "R ") and keeps them as an artifact.
+on:
+  push:
+    branches: [v3]
+    paths: [campaign/run.txt]
+  workflow_dispatch:
+
+jobs:
+  prepare:
+    runs-on: ubuntu-26.04
+    outputs:
+      mut: ${{ steps.p.outputs.mut }}
+      fault: ${{ steps.p.outputs.fault }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: p
+        run: |
+          grep -v '^#' campaign/run.txt > run.env; . ./run.env
+          echo "mut=$(python3 -c "print(list(range($MUT_SHARDS)))")" >> "$GITHUB_OUTPUT"
+          echo "fault=$(python3 -c "print(list(range($FAULT_CHUNKS)))")" >> "$GITHUB_OUTPUT"
+
+  mutation:
+    needs: prepare
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.prepare.outputs.mut) }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y verilator g++ make
+      - name: Run this shard of the mutants
+        run: |
+          grep -v '^#' campaign/run.txt > run.env; . ./run.env
+          mkdir -p gl/txt out && tar xJf test/traces/run_traces.tar.xz -C gl/txt
+          python3 tools/mutate_fast.py --list | head -1
+          LIM=""; [ -n "${MUT_LIMIT:-}" ] && LIM="--limit $MUT_LIMIT"
+          timeout 340m python3 tools/mutate_fast.py --run out/mut_${{ matrix.shard }}.jsonl --shard ${{ matrix.shard }}/$MUT_SHARDS --shuffle --seed 11 --jobs 4 --work $PWD/work $LIM || true
+      - name: Results
+        if: always()
+        run: |
+          sed 's/^/R /' out/mut_${{ matrix.shard }}.jsonl
+          python3 tools/mutate_fast.py --summary out/mut_${{ matrix.shard }}.jsonl | head -3
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mut_${{ matrix.shard }}
+          path: out/
+
+  fault:
+    needs: prepare
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: ${{ fromJSON(needs.prepare.outputs.fault) }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sudo apt-get update && sudo apt-get install -y verilator g++ make
+          pip install ciel
+      - name: Cell models of the PDK version of the submitted layout
+        run: |
+          ciel fetch --pdk-root "$PWD/pdk" --pdk-family ihp-sg13 -l sg13cmos5l_stdcell e73adb4045731ddec21634146d536380057f6a26
+          echo "CELLS=$(find "$PWD/pdk" -name sg13cmos5l_stdcell.v | head -1)" >> "$GITHUB_ENV"
+      - name: This chunk of the faults
+        run: |
+          grep -v '^#' campaign/run.txt > run.env; . ./run.env
+          mkdir -p gl/txt out && tar xJf test/traces/run_traces.tar.xz -C gl/txt
+          timeout 340m tools/gl_fast/fault_ci.sh ${{ matrix.chunk }} $FAULT_PINS out/fault_${{ matrix.chunk }}.txt || true
+      - name: Results
+        if: always()
+        run: sed 's/^/R /' out/fault_${{ matrix.chunk }}.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: fault_${{ matrix.chunk }}
+          path: out/
