@@ -1,5 +1,6 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-MUT_SHARDS=1
-MUT_LIMIT=2
-FAULT_CHUNKS=2
-FAULT_PINS=90
+# mutation: every mutant of tools/mutate_fast.py (7,190) in MUT_SHARDS jobs. fault: the 33,896 faultable output pins of the netlist, FAULT_PINS per job, FAULT_CHUNKS jobs
+# (85 x 400 covers all of them, in a fixed random order, see tools/gl_fast/fault_ci.sh).
+MUT_SHARDS=20
+FAULT_CHUNKS=85
+FAULT_PINS=400

@@ -5,6 +5,7 @@
 module sdf_tb;
   parameter N = 1000;
   parameter real TIN = 2.0;       // input pins change this long after the rising clock edge
+  parameter real HP  = 7.5;       // half the clock period
   parameter real TS  = 14.0;      // outputs are read this long after the rising clock edge
   // set in an initial block, not by a declaration initialiser: Icarus gives no event for the latter, and the cells' primitives would never see reset
   reg clk, rst_n, ena;
@@ -31,7 +32,7 @@ module sdf_tb;
   integer k, bad, first, changes;
   reg [23:0] prev;
   reg [1023:0] vfile, sdffile;
-  always #7.5 clk = ~clk;
+  always #(HP) clk = ~clk;
   initial begin
     if (!$value$plusargs("vec=%s", vfile)) begin $display("need +vec="); $finish; end
     $readmemh(vfile, vec);
