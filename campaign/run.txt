@@ -1,5 +1,5 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-MUT_SHARDS=2
-MUT_LIMIT=6
+MUT_SHARDS=1
+MUT_LIMIT=2
 FAULT_CHUNKS=2
 FAULT_PINS=20

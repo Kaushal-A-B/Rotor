@@ -1,6 +1,6 @@
 #!/bin/sh
 # One chunk of the stuck-at fault campaign on the netlist, for CI (.github/workflows/campaign.yaml).
-#   fault_ci.sh CHUNK PINS_PER_CHUNK OUTFILE      env: CELLS (the PDK's sg13cmos5l_stdcell.v), WORKERS (default 4)
+#   fault_ci.sh CHUNK PINS_PER_CHUNK OUTFILE      env: CELLS (the PDK's sg13cmos5l_stdcell.v), WORKERS (default 4), NL (default: docs/gl_data/submitted_netlist.v.xz, the netlist of the submitted layout)
 # The faultable output pins of the netlist (33,896, numbered as in mkfaults.py) are put in a fixed random order (seed 2027); chunk CHUNK takes the pins
 # CHUNK*PINS .. (CHUNK+1)*PINS-1 of that order, so that any set of chunks that ran is a random sample of the pins. Each fault is simulated against the
 # recorded runs of fault_traces.lst and, if they do not detect it, against two random-stimulus runs compared with the fault-free netlist (faultsim +fuzz).
@@ -11,8 +11,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 cd "$root"
 W=${WORKERS:-4}
-NL=test/gate_level_netlist.v
 work=$(mktemp -d)
+NL=${NL:-$work/netlist.v}
+[ -f "$NL" ] || xz -dc docs/gl_data/submitted_netlist.v.xz > "$NL"
 python3 tools/gl_fast/mkcells.py "$CELLS" "$NL" > "$work/cells_vl.v"
 python3 - "$chunk" "$per" "$work/pins.txt" <<'P'
 import random, sys
