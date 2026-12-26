@@ -28,10 +28,12 @@ jobs:
             set -- $k
             echo "$1=$(python3 -c "print(list(range($2)))")" >> "$GITHUB_OUTPUT"
           done
+          # phase 3: run again only the mutation shards listed in MUT_ONLY (a runner that was shut down under a job)
+          if [ -n "${MUT_ONLY:-}" ]; then echo "mut=[${MUT_ONLY}]" >> "$GITHUB_OUTPUT"; fi
 
   mutation:
     needs: prepare
-    if: needs.prepare.outputs.phase == '1'
+    if: needs.prepare.outputs.phase == '1' || needs.prepare.outputs.phase == '3'
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     strategy:

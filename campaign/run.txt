@@ -1,8 +1,5 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# mutation: every mutant of tools/mutate_fast.py (7,190) in MUT_SHARDS jobs. fault: the 33,896 faultable output pins of the netlist, FAULT_PINS per job, FAULT_CHUNKS jobs
-# (85 x 400 covers all of them, in a fixed random order, see tools/gl_fast/fault_ci.sh).
+# PHASE=3: only mutation shard 16 of 20, again (its runner was shut down by GitHub in the first run, 52010003762); same arguments as there.
+PHASE=3
 MUT_SHARDS=20
-FAULT_CHUNKS=85
-FAULT_PINS=400
-# run 2: stage 2 of both campaigns uses stimulus generator 2 (tools/gl_fast/stim.h)
-RUN=2
+MUT_ONLY=16

@@ -2,7 +2,7 @@
 """Collect the result lines of a campaign run (.github/workflows/campaign.yaml) from its job logs.
 
 usage: collect_campaign.py RUN_ID OUTDIR
-Reads the log of the run with `gh run view RUN_ID --log` (text, not the artifacts), takes every line "R ..." of the jobs "mutation (N)" and "fault (N)", and writes
+Reads the log of every finished job of the run (`gh api`, text, not the artifacts) and takes its lines "R ..." (jobs mutation, fault, and in phase 2 deep, equiv, fdeep), and writes
 OUTDIR/mutation.jsonl (one JSON line per mutant) and OUTDIR/faults.txt (one line per fault: ID detected RUN CLOCK | ID undetected, ID = 2*pin + stuck value, pin as in
 the faults.tsv that tools/gl_fast/mkfaults.py writes). Jobs that did not finish before the log was taken just contribute fewer lines.
 """
@@ -14,23 +14,46 @@ import sys
 
 run, out = sys.argv[1], sys.argv[2]
 os.makedirs(out, exist_ok=True)
-log = subprocess.run(["gh", "run", "view", run, "--log"], capture_output=True, text=True, check=True).stdout
-muts, faults = {}, {}
-for line in log.splitlines():
-    m = re.match(r"^(mutation|fault) \((\d+)\)\tResults\t\S+Z R (.*)$", line)
-    if not m:
+repo = subprocess.run(["gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], capture_output=True, text=True, check=True).stdout.strip()
+jobs = [json.loads(l) for l in subprocess.run(["gh", "api", "--paginate", "repos/%s/actions/runs/%s/jobs?per_page=100" % (repo, run), "--jq", ".jobs[]|{id,name,status,conclusion}"],
+                                            capture_output=True, text=True, check=True).stdout.splitlines() if l.strip()]
+muts, faults, deep, equiv, fdeep = {}, {}, {}, {}, {}
+done = skipped = 0
+for j in jobs:
+    m = re.match(r"^(mutation|fault|deep|equiv|fdeep) \((\d+)\)$", j["name"])
+    if not m or j["status"] != "completed" or j["conclusion"] == "skipped":
+        skipped += bool(m)
         continue
-    kind, body = m.group(1), m.group(3)
-    if kind == "mutation":
-        r = json.loads(body)
-        muts[r["id"]] = r
-    else:
-        p = body.split()
-        faults[int(p[0])] = body
+    done += 1
+    kind = m.group(1)
+    log = subprocess.run(["gh", "api", "repos/%s/actions/jobs/%s/logs" % (repo, j["id"])], capture_output=True, text=True).stdout
+    for line in log.splitlines():
+        r = re.match(r"^\S+Z R (.*)$", line)
+        if not r:
+            continue
+        body = r.group(1)
+        if kind in ("mutation", "deep"):
+            rec = json.loads(body)
+            (muts if kind == "mutation" else deep)[rec["id"]] = rec
+        elif kind == "equiv":
+            p = body.split()
+            equiv[int(p[0])] = " ".join(p[1:])
+        else:
+            faults_d = faults if kind == "fault" else fdeep
+            faults_d[int(body.split()[0])] = body
 with open(os.path.join(out, "mutation.jsonl"), "w") as f:
     for i in sorted(muts):
         f.write(json.dumps(muts[i]) + "\n")
+with open(os.path.join(out, "mutation_deep.jsonl"), "w") as f:
+    for i in sorted(deep):
+        f.write(json.dumps(deep[i]) + "\n")
+with open(os.path.join(out, "equiv.txt"), "w") as f:
+    for i in sorted(equiv):
+        f.write("%d %s\n" % (i, equiv[i]))
 with open(os.path.join(out, "faults.txt"), "w") as f:
     for i in sorted(faults):
         f.write(faults[i] + "\n")
-print(len(muts), "mutants,", len(faults), "faults")
+with open(os.path.join(out, "faults_deep.txt"), "w") as f:
+    for i in sorted(fdeep):
+        f.write(fdeep[i] + "\n")
+print("%d finished jobs; %d mutants, %d faults, %d deep mutants, %d equivalence results, %d deep faults" % (done, len(muts), len(faults), len(deep), len(equiv), len(fdeep)))
