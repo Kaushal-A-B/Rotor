@@ -9,6 +9,7 @@
 //   prints one line per fault:  ID detected RUN CLOCK  |  ID undetected
 #include <cstdlib>
 #include <cstring>
+#include <type_traits>
 #include <string>
 #include "Vtt_um_protocol_emulator.h"
 #include "verilated.h"
@@ -17,6 +18,10 @@
 typedef Vtt_um_protocol_emulator VTOP;
 
 static long base = 0;
+// the mask ports are as wide as the number of faultable pins: a plain integer up to 64 bits, an array of words above (Verilator's choice)
+template <class T> static inline auto setbit(T& v, int k) -> decltype(v[0], void()) { v[k >> 5] |= 1u << (k & 31); }
+template <class T> static inline auto setbit(T& v, int k) -> typename std::enable_if<std::is_integral<T>::value>::type { v |= (T)1 << k; }
+
 struct Fuzz { uint64_t seed, clocks; std::string trace; std::vector<uint32_t> ref; };
 
 // random stimulus (tools/gl_fast/stim.h) against the outputs of the fault-free netlist, which fz.ref holds once it has been run (fid < 0 records them);
@@ -26,7 +31,7 @@ static uint64_t fuzz_run(Fuzz& fz, long gid) {
   Stim st;
   if (!st.init(fz.seed, fz.trace.empty() ? "rand" : "fw", fz.trace, 200)) { fprintf(stderr, "cannot read %s\n", fz.trace.c_str()); exit(2); }
   VTOP* top = new VTOP;
-  if (fid >= 0) { int k = fid >> 1; if (fid & 1) top->fm1[k >> 5] |= 1u << (k & 31); else top->fm0[k >> 5] |= 1u << (k & 31); }
+  if (fid >= 0) { int k = fid >> 1; if (fid & 1) setbit(top->fm1, k); else setbit(top->fm0, k); }
   int ui = 1 << CSN, uio = 0;
   top->ena = 1; top->ui_in = ui; top->uio_in = uio; top->rst_n = 0; top->clk = 0;
   auto edge = [&]() { top->clk = 0; top->eval(); top->clk = 1; top->eval(); };
@@ -51,7 +56,7 @@ static uint64_t fuzz_run(Fuzz& fz, long gid) {
 static uint64_t run(const Trace& tr, uint64_t maxc, long gid) {
   int fid = gid < 0 ? -1 : (int)((((gid >> 1) - base) << 1) | (gid & 1));
   VTOP* top = new VTOP;
-  if (fid >= 0) { int k = fid >> 1; if (fid & 1) top->fm1[k >> 5] |= 1u << (k & 31); else top->fm0[k >> 5] |= 1u << (k & 31); }
+  if (fid >= 0) { int k = fid >> 1; if (fid & 1) setbit(top->fm1, k); else setbit(top->fm0, k); }
   int ui = 1 << CSN, uio = 0;
   top->ena = 1; top->ui_in = ui; top->uio_in = uio; top->rst_n = 0; top->clk = 0;
   auto edge = [&]() { top->clk = 0; top->eval(); top->clk = 1; top->eval(); };
