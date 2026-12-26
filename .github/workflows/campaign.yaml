@@ -12,18 +12,26 @@ jobs:
   prepare:
     runs-on: ubuntu-26.04
     outputs:
+      phase: ${{ steps.p.outputs.phase }}
       mut: ${{ steps.p.outputs.mut }}
       fault: ${{ steps.p.outputs.fault }}
+      deep: ${{ steps.p.outputs.deep }}
+      fdeep: ${{ steps.p.outputs.fdeep }}
+      equiv: ${{ steps.p.outputs.equiv }}
     steps:
       - uses: actions/checkout@v7
       - id: p
         run: |
           grep -v '^#' campaign/run.txt > run.env; . ./run.env
-          echo "mut=$(python3 -c "print(list(range($MUT_SHARDS)))")" >> "$GITHUB_OUTPUT"
-          echo "fault=$(python3 -c "print(list(range($FAULT_CHUNKS)))")" >> "$GITHUB_OUTPUT"
+          echo "phase=${PHASE:-1}" >> "$GITHUB_OUTPUT"
+          for k in "mut ${MUT_SHARDS:-1}" "fault ${FAULT_CHUNKS:-1}" "deep ${DEEP_SHARDS:-1}" "fdeep ${FDEEP_CHUNKS:-1}" "equiv ${EQUIV_SHARDS:-1}"; do
+            set -- $k
+            echo "$1=$(python3 -c "print(list(range($2)))")" >> "$GITHUB_OUTPUT"
+          done
 
   mutation:
     needs: prepare
+    if: needs.prepare.outputs.phase == '1'
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     strategy:
@@ -53,6 +61,7 @@ jobs:
 
   fault:
     needs: prepare
+    if: needs.prepare.outputs.phase == '1'
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     strategy:
@@ -81,3 +90,75 @@ jobs:
         with:
           name: fault_${{ matrix.chunk }}
           path: out/
+
+  # phase 2: a deeper look at what phase 1 did not catch (campaign/survivors.txt: mutant numbers; campaign/fault_survivors.txt: fault ids)
+  deep:
+    needs: prepare
+    if: needs.prepare.outputs.phase == '2'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.prepare.outputs.deep) }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y verilator g++ make
+      - name: The survivors of this shard against much longer random stimulus (8 random-program runs of 4,000,000 clocks, 16 firmware runs of 3,000,000)
+        run: |
+          grep -v '^#' campaign/run.txt > run.env; . ./run.env
+          mkdir -p gl/txt out && tar xJf test/traces/run_traces.tar.xz -C gl/txt
+          T=$(head -n 16 tools/gl_fast/stage1.lst | tr '\n' ' ')
+          timeout 340m python3 tools/mutate_fast.py --run out/deep_${{ matrix.shard }}.jsonl --ids campaign/survivors.txt --shard ${{ matrix.shard }}/$DEEP_SHARDS --shuffle --seed 5 --jobs 4 --work $PWD/work --nostage1 --seeds 8 --seedbase 301 --lockclocks 3000000 --fwtraces $T || true
+      - name: Results
+        if: always()
+        run: sed 's/^/R /' out/deep_${{ matrix.shard }}.jsonl
+
+  equiv:
+    needs: prepare
+    if: needs.prepare.outputs.phase == '2'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.prepare.outputs.equiv) }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y yosys && yosys -V
+      - name: Equivalence proof of this shard of the survivors
+        run: |
+          grep -v '^#' campaign/run.txt > run.env; . ./run.env
+          IDS=$(awk -v s=${{ matrix.shard }} -v n=$EQUIV_SHARDS 'NR % n == s' campaign/survivors.txt | tr '\n' ' ')
+          mkdir -p out
+          timeout 340m tools/equiv_fast.sh $PWD/work $IDS > out/equiv_${{ matrix.shard }}.txt || true
+      - name: Results
+        if: always()
+        run: sed 's/^/R /' out/equiv_${{ matrix.shard }}.txt
+
+  fdeep:
+    needs: prepare
+    if: needs.prepare.outputs.phase == '2'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: ${{ fromJSON(needs.prepare.outputs.fdeep) }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sudo apt-get update && sudo apt-get install -y verilator g++ make
+          pip install ciel
+      - name: Cell models of the PDK version of the submitted layout
+        run: |
+          ciel fetch --pdk-root "$PWD/pdk" --pdk-family ihp-sg13 -l sg13cmos5l_stdcell e73adb4045731ddec21634146d536380057f6a26
+          echo "CELLS=$(find "$PWD/pdk" -name sg13cmos5l_stdcell.v | head -1)" >> "$GITHUB_ENV"
+      - name: This chunk of the undetected faults against longer stimulus
+        run: |
+          grep -v '^#' campaign/run.txt > run.env; . ./run.env
+          mkdir -p gl/txt out && tar xJf test/traces/run_traces.tar.xz -C gl/txt
+          timeout 340m tools/gl_fast/fault_deep_ci.sh campaign/fault_survivors.txt ${{ matrix.chunk }} $FDEEP_PER out/fdeep_${{ matrix.chunk }}.txt || true
+      - name: Results
+        if: always()
+        run: sed 's/^/R /' out/fdeep_${{ matrix.chunk }}.txt
