@@ -151,6 +151,7 @@ jobs:
           for f in realdata/mdio/lan8720a/lan8720a_read_all_plugged.sr realdata/mdio/lan8720a/lan8720a_read_write_read.sr; do
             python3 tools/emulate_real.py $f --kind mdio --bin gl/vl/emul_gl/replay
           done
+          tools/emulate_rw_devices.sh $PWD/gl/vl/emul_gl/replay
 
   viewer:
     needs: gds

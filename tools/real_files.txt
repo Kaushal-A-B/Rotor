@@ -27,3 +27,9 @@ i2c/edid/samsung_syncmaster203b.sr
 i2c/edid/samsung_le46b620r3p.sr
 i2c/crypto/microchip_atsha204a/atsha204a_snippet.sr
 ps2/keyboard/ps2_keyboard_asdfgh.sr
+i2c/eeprom_24xx/microchip_24aa025uid/24aa025uid_seqrndread8_pagewrite8_seqrndread8.sr
+i2c/eeprom_24xx/microchip_24aa025uid/24aa025uid_seqrndread16_pagewrite16_seqrndread16.sr
+i2c/eeprom_24xx/microchip_24aa025uid/24aa025uid_seqrndread32_pagewrite16crosspageboundary_seqrndread32.sr
+i2c/rtc_dallas_ds1307/rtc_ds1307_200khz.sr
+i2c/microchip_mcp23017/mcp23017_counter_init_ab_write_read.sr
+i2c/potentiometer/analog_devices_ad5258/ad5258_write_63_read_100bytes_restart.sr

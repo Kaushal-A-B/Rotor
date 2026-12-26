@@ -160,6 +160,7 @@ jobs:
           for f in realdata/mdio/lan8720a/lan8720a_read_all_plugged.sr realdata/mdio/lan8720a/lan8720a_read_write_read.sr; do
             python3 tools/emulate_real.py $f --kind mdio --bin gl/vl/emul_rtl/replay
           done
+          tools/emulate_rw_devices.sh $PWD/gl/vl/emul_rtl/replay
 
       - name: Random stimulus, RTL against the netlist-free reference runs
         # the lockstep runs print a hash of every output pin at every clock; here the RTL runs twice with the same seed (a determinism check),

@@ -10,6 +10,7 @@ write the output unless every deadline is proven; see docs/timing-check.md.
 Syntax
     label:                  defines a label
     .equ NAME, expr         defines a constant
+    .default NAME, expr     defines a constant unless -D NAME=VALUE gave one
     ; comment
     mnemonic operands       see ISA.md
 
@@ -100,6 +101,11 @@ def assemble(src, defs=None, base=0, info=None):
             labels[m.group(1)] = addr
             text = m.group(2).strip()
         if not text:
+            continue
+        if text.startswith(".default"):          # like .equ, but a value given with -D (or in `defs`) wins
+            name, expr = text[8:].split(",", 1)
+            if name.strip() not in (defs or {}):
+                syms[name.strip()] = ev(expr, n)
             continue
         if text.startswith(".equ"):
             name, expr = text[4:].split(",", 1)

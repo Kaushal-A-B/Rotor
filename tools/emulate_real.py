@@ -15,6 +15,10 @@ The bytes the device serves come from the recording itself (the decoded data of 
 that the chip answers the real host's waveform, with its real timing and its repeated start, correctly and at the right times.
 
 usage: emulate_real.py RECORDING.sr [--scl NAME --sda NAME] [--bin PATH/TO/emul] [--program programs/i2c_eeprom_slave.pws] [--keep DIR]
+       emulate_real.py RECORDING.sr --rw --addr 0x50 [--pagemask 15] [--memmask 255] [--incr 1] [--alias LO,N,D] [--fill 0xFF]
+the second form is for devices the host also writes (programs/i2c_regfile_slave.pws): the recording is first replayed through a model of the register file
+(pointer, page wrap, increment, aliased registers), which gives the device's contents at the start of the recording from what it returned before being written,
+and reports every read the model could not have predicted from the earlier writes (those would be a device the model does not describe)
 exit status 0 when all three hold. Needs numpy, sigrok-cli (SIGROK_PREFIX) and the emul binary (tools/gl_fast/build.sh with HARNESS=emul.cpp, for the RTL or the netlist).
 """
 import argparse
@@ -46,6 +50,7 @@ def parse_bus(scl, sda):
      value: SDA at the rising edge, owner: 'slave' or 'master', byte: index within the transaction, pos: 0..8}."""
     n = len(scl)
     bits = []
+    ntx = -1
     state = "idle"
     pos = 0
     byte = 0
@@ -57,6 +62,7 @@ def parse_bus(scl, sda):
         s0, s1 = scl[i - 1], scl[i]
         d0, d1 = sda[i - 1], sda[i]
         if s1 == 1 and s0 == 1 and d0 == 1 and d1 == 0:       # START (or repeated START)
+            ntx += 1
             state = "byte"
             pos = 0
             byte = 0
@@ -67,7 +73,7 @@ def parse_bus(scl, sda):
             cur = None
         elif state == "byte":
             if s0 == 0 and s1 == 1:                             # rising edge: this bit's value
-                cur = {"rise": i, "start": last_fall, "value": int(d1), "byte": byte, "pos": pos}
+                cur = {"rise": i, "start": last_fall, "value": int(d1), "byte": byte, "pos": pos, "txn": ntx}
             elif s0 == 1 and s1 == 0:                           # falling edge
                 if cur is not None:
                     cur["end"] = i
@@ -146,6 +152,60 @@ def device_bytes(bits):
     return mem
 
 
+def transactions(bits):
+    """[{addr, rw, bytes: [value of each full byte after the address], bits}] of the I2C bits that parse_bus returned, one per START"""
+    out = {}
+    for b in bits:
+        t = out.setdefault(b["txn"], {"bits": [], "by": {}})
+        t["bits"].append(b)
+        t["by"].setdefault(b["byte"], {})[b["pos"]] = b["value"]
+    res = []
+    for k in sorted(out):
+        t = out[k]
+        a = t["by"].get(0, {})
+        if len(a) < 8:
+            res.append({"addr": None, "rw": None, "bytes": [], "bits": t["bits"]})
+            continue
+        addr = sum(a[i] << (6 - i) for i in range(7))
+        rw = a[7]
+        by = [sum(t["by"][j][i] << (7 - i) for i in range(8)) for j in sorted(t["by"]) if j and len(t["by"][j]) >= 8]
+        res.append({"addr": addr, "rw": rw, "bytes": by, "bits": t["bits"]})
+    return res
+
+
+def regfile_model(txs, addr, pagemask, memmask, incr, alias):
+    """Replay the recording through a register file. Returns (initial contents, reads predicted from earlier writes, reads that disagreed with the
+    prediction, [descriptions of the first disagreements])"""
+    mem, initial = {}, {}
+    ptr = 0
+    ok = bad = 0
+    why = []
+    lo, n, d = alias
+    for t in txs:
+        if t["addr"] != addr:
+            continue
+        if t["rw"] == 0 and t["bytes"]:
+            ptr = t["bytes"][0] & memmask
+            for v in t["bytes"][1:]:
+                mem[ptr] = v
+                ptr = (ptr & ~pagemask & 255) | ((ptr + incr) & pagemask)
+        elif t["rw"] == 1:
+            for v in t["bytes"]:
+                src = ptr + d if (ptr - lo) & 255 < n else ptr
+                if src in mem:
+                    if mem[src] == v:
+                        ok += 1
+                    else:
+                        bad += 1
+                        if len(why) < 5:
+                            why.append("read of register %#x returned %#x, the model had %#x" % (src, v, mem[src]))
+                else:
+                    initial[src] = v
+                    mem[src] = v
+                ptr = (ptr + incr) & memmask
+    return initial, ok, bad, why
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("recording")
@@ -156,34 +216,73 @@ def main():
     ap.add_argument("--bin", default=os.path.join(HERE, "..", "gl", "vl", "emul_rtl", "replay"))
     ap.add_argument("--program")
     ap.add_argument("--keep")
+    ap.add_argument("--max-idle", type=int, default=20000, help="cut stretches in which neither line changes to this many samples (0: keep all)")
+    ap.add_argument("--rw", action="store_true", help="i2c: a device the host writes too (programs/i2c_regfile_slave.pws and a model of its registers)")
+    ap.add_argument("--addr", type=lambda x: int(x, 0), default=0x50)
+    ap.add_argument("--pagemask", type=lambda x: int(x, 0), default=255)
+    ap.add_argument("--memmask", type=lambda x: int(x, 0), default=255)
+    ap.add_argument("--incr", type=int, default=1)
+    ap.add_argument("--alias", default="0,0,0", help="LO,N,D: registers LO .. LO+N-1 read from the register D further on")
+    ap.add_argument("--fill", type=lambda x: int(x, 0), default=0, help="contents of registers the recording never shows")
     a = ap.parse_args()
     mdio = a.kind == "mdio"
     a.scl = a.scl or ("MDC" if mdio else "scl")
     a.sda = a.sda or ("MDIO" if mdio else "sda")
-    a.program = a.program or os.path.join(HERE, "..", "programs", "mdio_phy_slave.pws" if mdio else "i2c_eeprom_slave.pws")
+    a.program = a.program or os.path.join(HERE, "..", "programs", "mdio_phy_slave.pws" if mdio else ("i2c_regfile_slave.pws" if a.rw else "i2c_eeprom_slave.pws"))
     d = srfile.read_sr(a.recording)
-    scl = [(int(x) >> d["probes"][a.scl]) & 1 for x in d["samples"]]
-    sda = [(int(x) >> d["probes"][a.sda]) & 1 for x in d["samples"]]
+    names = {k.lower(): v for k, v in d["probes"].items()}
+    scl = [(int(x) >> names[a.scl.lower()]) & 1 for x in d["samples"]]
+    sda = [(int(x) >> names[a.sda.lower()]) & 1 for x in d["samples"]]
+    d["probes"] = names; a.scl = a.scl.lower()
+    if a.max_idle:
+        # a long stretch in which neither line changes (a logic analyser left running between transactions) is cut to max_idle samples: nothing happens in it
+        keep, run = [], 0
+        for i in range(len(scl)):
+            run = run + 1 if i and (scl[i], sda[i]) == (scl[i - 1], sda[i - 1]) else 0
+            if run <= a.max_idle:
+                keep.append(i)
+        if len(keep) < len(scl):
+            print("recording shortened from %d to %d samples (idle stretches cut to %d samples)" % (len(scl), len(keep), a.max_idle))
+            scl = [scl[i] for i in keep]
+            sda = [sda[i] for i in keep]
     if mdio:
         bits, mem = parse_mdio(scl, sda, a.phyad)
+    elif a.rw:
+        bits = parse_bus(scl, sda)
+        txs = transactions(bits)
+        alias = tuple(int(x, 0) for x in a.alias.split(","))
+        mem, ok, bad_model, why = regfile_model(txs, a.addr, a.pagemask, a.memmask, a.incr, alias)
+        print("model of the register file: %d reads predicted from earlier writes, %d disagreements; %d registers held something at the start" % (ok, bad_model, len(mem)))
+        for w in why:
+            print("   ", w)
+        for t in txs:                                   # transactions to other devices on the bus: the chip must stay off them, and what they drive stays
+            if t["addr"] != a.addr:
+                for b in t["bits"]:
+                    b["owner"] = "other"
+        mem = {k: v for k, v in mem.items()}
+        if not mem:
+            mem = {0: a.fill}
     else:
         bits = parse_bus(scl, sda)
         mem = device_bytes(bits)
     if not bits or not mem:
         raise SystemExit("no read of the device found in the recording")
     # time scale: clocks per sample, so that the shortest half period of SCL is at least MIN_HALF_CLOCKS
-    runs = [n for _, n in srfile.runs(d["samples"], d["probes"][a.scl])]
+    import numpy as np
+    runs = [n for _, n in srfile.runs(np.array(scl, dtype=np.uint32), 0)] if a.max_idle else [n for _, n in srfile.runs(d["samples"], d["probes"][a.scl])]
     runs.sort()
     shortest = max(1, runs[len(runs) // 20])
     cps = -(-MIN_HALF_CLOCKS // shortest)
     work = a.keep or tempfile.mkdtemp(prefix="emul_")
     os.makedirs(work, exist_ok=True)
     # the program and its data
-    words, _ = pwasm.assemble(open(a.program).read(), {"PHYAD": a.phyad} if mdio else {}, 0)
+    defs = {"PHYAD": a.phyad} if mdio else ({"ADDR": a.addr, "PAGEMASK": a.pagemask, "MEMMASK": a.memmask, "INCR": a.incr,
+            "ALIAS_LO": int(a.alias.split(",")[0], 0), "ALIAS_N": int(a.alias.split(",")[1], 0), "ALIAS_D": int(a.alias.split(",")[2], 0)} if a.rw else {})
+    words, _ = pwasm.assemble(open(a.program).read(), defs, 0)
     frames = [(0x05, 0, 0), (0x05, 1, 0x000A)]                 # P8 and P9 belong to thread 2
     frames += [(0x01, i, w) for i, w in enumerate(words)]
     frames += [(0x0C, 2, 0)]                                    # thread 2 starts at 0
-    frames += [(0x0F, 0, 0)] + [(0x0D, addr, mem.get(addr, 0)) for addr in range(256)]
+    frames += [(0x0F, 0, 0)] + [(0x0D, addr, mem.get(addr, a.fill)) for addr in range(256)]
     frames += [(0x03, 0, 0b0100)]
     t0 = 400 * len(frames) + 5000
     lines = ["M %d" % (1 if mdio else 0)]
