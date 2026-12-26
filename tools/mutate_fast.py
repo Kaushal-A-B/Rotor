@@ -316,8 +316,8 @@ def build_reference(work, args):
     for f in os.listdir(base + "/mutrun/obj"):
         if f.startswith("verilated") and (f.endswith(".o") or f.endswith(".d")):
             shutil.copy2(os.path.join(base, "mutrun/obj", f), os.path.join(runtime, f))
-    jobs = [["+seed=%d" % (args.seedbase + k), "+clocks=%d" % args.lockclocks] for k in range(args.seeds)]
-    jobs += [["+mode=fw", "+trace=" + t, "+seed=%d" % (args.seedbase + 99 + i), "+clocks=%d" % args.lockclocks] for i, t in enumerate(args.fwtraces)]
+    jobs = [["+seed=%d" % (args.seedbase + k), "+clocks=%d" % args.lockclocks, "+gen=%d" % args.gen] for k in range(args.seeds)]
+    jobs += [["+mode=fw", "+trace=" + t, "+seed=%d" % (args.seedbase + 99 + i), "+clocks=%d" % args.lockclocks, "+gen=%d" % args.gen] for i, t in enumerate(args.fwtraces)]
     ref = []
     for j in jobs:
         out = subprocess.run([base + "/mutrun/replay", "lockstep"] + j, capture_output=True, text=True, check=True).stdout
@@ -341,6 +341,7 @@ def main():
     ap.add_argument("--lockclocks", type=int, default=1500000)
     ap.add_argument("--seeds", type=int, default=3, help="number of random-program lockstep runs of stage 2 (seeds SEEDBASE ..)")
     ap.add_argument("--seedbase", type=int, default=101, help="first seed of stage 2 (the firmware runs use SEEDBASE+99 ..)")
+    ap.add_argument("--gen", type=int, default=1, help="stimulus generator of stage 2 (tools/gl_fast/stim.h): 1 the original, 2 with structured instruction words and bursts of pin activity")
     ap.add_argument("--nostage1", action="store_true", help="skip stage 1 (for a deeper stage 2 on the survivors of an earlier campaign)")
     ap.add_argument("--ids", help="file with mutant numbers, one per line or as the id of the JSON lines of an earlier result file: run only those")
     ap.add_argument("--timeout", type=int, default=600)

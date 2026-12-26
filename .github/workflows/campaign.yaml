@@ -47,7 +47,7 @@ jobs:
           mkdir -p gl/txt out && tar xJf test/traces/run_traces.tar.xz -C gl/txt
           python3 tools/mutate_fast.py --list | head -1
           LIM=""; [ -n "${MUT_LIMIT:-}" ] && LIM="--limit $MUT_LIMIT"
-          timeout 340m python3 tools/mutate_fast.py --run out/mut_${{ matrix.shard }}.jsonl --shard ${{ matrix.shard }}/$MUT_SHARDS --shuffle --seed 11 --jobs 4 --work $PWD/work $LIM || true
+          timeout 340m python3 tools/mutate_fast.py --run out/mut_${{ matrix.shard }}.jsonl --shard ${{ matrix.shard }}/$MUT_SHARDS --shuffle --seed 11 --jobs 4 --work $PWD/work --gen 2 $LIM || true
       - name: Results
         if: always()
         run: |
@@ -109,7 +109,7 @@ jobs:
           grep -v '^#' campaign/run.txt > run.env; . ./run.env
           mkdir -p gl/txt out && tar xJf test/traces/run_traces.tar.xz -C gl/txt
           T=$(head -n 16 tools/gl_fast/stage1.lst | tr '\n' ' ')
-          timeout 340m python3 tools/mutate_fast.py --run out/deep_${{ matrix.shard }}.jsonl --ids campaign/survivors.txt --shard ${{ matrix.shard }}/$DEEP_SHARDS --shuffle --seed 5 --jobs 4 --work $PWD/work --nostage1 --seeds 8 --seedbase 301 --lockclocks 3000000 --fwtraces $T || true
+          timeout 340m python3 tools/mutate_fast.py --run out/deep_${{ matrix.shard }}.jsonl --ids campaign/survivors.txt --shard ${{ matrix.shard }}/$DEEP_SHARDS --shuffle --seed 5 --jobs 4 --work $PWD/work --nostage1 --seeds 8 --seedbase 301 --gen 2 --lockclocks 3000000 --fwtraces $T || true
       - name: Results
         if: always()
         run: sed 's/^/R /' out/deep_${{ matrix.shard }}.jsonl

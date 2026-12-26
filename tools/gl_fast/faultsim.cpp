@@ -18,6 +18,7 @@
 typedef Vtt_um_protocol_emulator VTOP;
 
 static long base = 0;
+static int gen = 1;
 // the mask ports are as wide as the number of faultable pins: a plain integer up to 64 bits, an array of words above (Verilator's choice)
 template <class T> static inline auto setbit(T& v, int k) -> decltype(v[0], void()) { v[k >> 5] |= 1u << (k & 31); }
 template <class T> static inline auto setbit(T& v, int k) -> typename std::enable_if<std::is_integral<T>::value>::type { v |= (T)1 << k; }
@@ -29,7 +30,7 @@ struct Fuzz { uint64_t seed, clocks; std::string trace; std::vector<uint32_t> re
 static uint64_t fuzz_run(Fuzz& fz, long gid) {
   int fid = gid < 0 ? -1 : (int)((((gid >> 1) - base) << 1) | (gid & 1));
   Stim st;
-  if (!st.init(fz.seed, fz.trace.empty() ? "rand" : "fw", fz.trace, 200)) { fprintf(stderr, "cannot read %s\n", fz.trace.c_str()); exit(2); }
+  if (!st.init(fz.seed, fz.trace.empty() ? "rand" : "fw", fz.trace, 200, gen)) { fprintf(stderr, "cannot read %s\n", fz.trace.c_str()); exit(2); }
   VTOP* top = new VTOP;
   if (fid >= 0) { int k = fid >> 1; if (fid & 1) setbit(top->fm1, k); else setbit(top->fm0, k); }
   int ui = 1 << CSN, uio = 0;
@@ -91,6 +92,7 @@ int main(int argc, char** argv) {
     else if (!strncmp(argv[i], "+list=", 6)) list = argv[i] + 6;
     else if (!strncmp(argv[i], "+base=", 6)) base = atol(argv[i] + 6);
     else if (!strncmp(argv[i], "+fuzz=", 6)) { Fuzz f; char tr[512] = ""; unsigned long long sd = 0, cl = 0; sscanf(argv[i] + 6, "%llu,%llu,%511s", &sd, &cl, tr); f.seed = sd; f.clocks = cl; f.trace = tr; fuzzes.push_back(f); }
+    else if (!strncmp(argv[i], "+gen=", 5)) gen = atoi(argv[i] + 5);
     else if (!strncmp(argv[i], "+max=", 5)) maxc = strtoull(argv[i] + 5, 0, 10);
     else if (argv[i][0] == '+') continue;
     else { Trace t; if (!load_trace(argv[i], t)) { fprintf(stderr, "cannot read %s\n", argv[i]); return 2; } traces.push_back(std::move(t)); }

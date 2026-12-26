@@ -34,7 +34,7 @@ while [ "$i" -lt "$W" ]; do
 import sys
 n, w, W = $n, $i, $W
 print('\n'.join(str(2*k+s) for k in range(n) if k % W == w for s in (0, 1)))" > "$work/list$i.txt"
-  "$work/fs/replay" +list="$work/list$i.txt" +fuzz=7,700000 +fuzz=8,700000,gl/txt/qi.1.txt $(cat tools/gl_fast/fault_traces.lst) > "$work/res$i.txt" &
+  "$work/fs/replay" +list="$work/list$i.txt" +gen=2 +fuzz=7,700000 +fuzz=8,700000,gl/txt/qi.1.txt $(cat tools/gl_fast/fault_traces.lst) > "$work/res$i.txt" &
   i=$((i + 1))
 done
 wait

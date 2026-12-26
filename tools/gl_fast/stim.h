@@ -18,11 +18,28 @@ struct Stim {
   uint32_t frame_word = 0;
   bool in_frame = false;
   int wri_left = 0, wri_addr = 0, stage = 0;
+  int gen = 1;                                   // 1: the original generator; 2: also structured instruction words and bursts of input-pin activity (below)
+  uint64_t bnext = 0; uint32_t bp = 20, bb = 0, bflip = 8;
 
   uint64_t rnd() { rs ^= rs >> 12; rs ^= rs << 25; rs ^= rs >> 27; return rs * 2685821657736338717ull; }
   uint32_t rn(uint32_t n) { return (uint32_t)((rnd() >> 11) % n); }
 
+  // gen 2: words that set the chip up the way firmware does (small values into the bit-clock, pin, serial and CRC registers) instead of whatever 16 random bits are
+  uint32_t structured_word() {
+    static const uint8_t small[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 15, 16, 0x20, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x4a, 0x55, 0xaa, 0xf0, 0xff};
+    static const uint8_t csrs[] = {0, 1, 1, 2, 3, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 17, 18, 18, 18, 19, 20, 20, 21, 22, 23, 24, 25, 26, 27, 27, 27, 28, 29, 30};
+    uint32_t s = rn(100), rd = rn(8);
+    uint32_t imm = rn(3) == 0 ? rn(256) : small[rn(sizeof small)];
+    if (s < 26) return (4u << 11) | (rd << 8) | imm;                          // ldi
+    if (s < 36) return (5u << 11) | (rd << 8) | imm;                          // ldh
+    if (s < 76) return (31u << 11) | (rd << 8) | csrs[rn(sizeof csrs)];       // csrw
+    if (s < 88) return (30u << 11) | (rd << 8) | csrs[rn(sizeof csrs)];       // csrr
+    if (s < 93) return 3u << 11;                                              // sync
+    return (uint32_t)((28 - rn(2)) << 11) | (rd << 8) | rn(40);               // djnz, jmp
+  }
+
   uint32_t random_word(int kind) {
+    if (gen == 2 && rn(100) < 55) return structured_word();
     uint32_t op;
     uint32_t r = rn(100);
     if (r < 12) op = 30 + rn(2);            // csrr, csrw
@@ -38,7 +55,8 @@ struct Stim {
     return w;
   }
 
-  bool init(uint64_t seed, const std::string& mode, const std::string& tracefile, uint32_t rate) {
+  bool init(uint64_t seed, const std::string& mode, const std::string& tracefile, uint32_t rate, int generator = 1) {
+    gen = generator;
     rs = seed * 0x9E3779B97F4A7C15ull + 0x1234567ull; for (int i = 0; i < 8; i++) rnd();
     // the input pins' activity of this run: mean gap between changes 1/16 .. 16 times the rate
     uint32_t sh_a = rn(5), sh_b = rn(5);                  // (two statements: the order of evaluation of the two calls is then fixed)
@@ -96,5 +114,11 @@ struct Stim {
     }
     // the other input pins
     if (rn(gap) == 0) { int b = rn(13); if (b < 5) ui ^= 1 << b; else uio ^= 1 << (b - 5); }
+    if (gen == 2) {
+      // bursts: for a few tens of thousands of clocks one input pin is looked at every bp clocks and flips with probability 1/bflip, so that it makes runs of equal bits at
+      // about the bit rate of a thread (what bit stuffing, NRZI and end-of-packet detection have to work on)
+      if (t >= bnext) { bp = 5 + rn(60); bb = rn(13); bflip = 2 + rn(10); bnext = t + 20000 + rn(60000); }
+      if (t % bp == 0 && rn(bflip) == 0) { if (bb < 5) ui ^= 1 << bb; else uio ^= 1 << (bb - 5); }
+    }
   }
 };

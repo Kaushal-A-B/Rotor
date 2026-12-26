@@ -35,7 +35,7 @@ for w in range(W):
 P
 i=0
 while [ "$i" -lt "$W" ]; do
-  "$work/fs/replay" +list="$work/list$i.txt" +fuzz=31,2000000 +fuzz=32,2000000 +fuzz=33,2000000 \
+  "$work/fs/replay" +list="$work/list$i.txt" +gen=2 +fuzz=31,2000000 +fuzz=32,2000000 +fuzz=33,2000000 \
     +fuzz=34,2000000,gl/txt/qi.1.txt +fuzz=35,2000000,gl/txt/ho_spiflash.1.txt +fuzz=36,2000000,gl/txt/usb_request.1.txt > "$work/res$i.txt" &
   i=$((i + 1))
 done

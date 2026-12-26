@@ -4,3 +4,5 @@
 MUT_SHARDS=20
 FAULT_CHUNKS=85
 FAULT_PINS=400
+# run 2: stage 2 of both campaigns uses stimulus generator 2 (tools/gl_fast/stim.h)
+RUN=2

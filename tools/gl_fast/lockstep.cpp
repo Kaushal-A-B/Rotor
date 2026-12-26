@@ -1,12 +1,13 @@
 // Random-stimulus run of the chip (RTL or gate-level netlist) that prints a hash of every output pin at every clock.
 // Run the same arguments on the RTL build and on the netlist build; the two outputs must be identical, line for line.
 //
-//   lockstep +seed=S +clocks=N [+mode=rand|fw] [+trace=TRACE.txt] [+rate=R]
+//   lockstep +seed=S +clocks=N [+mode=rand|fw] [+trace=TRACE.txt] [+rate=R] [+gen=1|2]
 //
 // rand: the program memory is filled with random instruction words and the host sends random commands (load, run, pin ownership, mailboxes,
 //       data memory, reads of registers, PC, status), the input pins change at random.
 // fw:   the host frames of a recorded run (a firmware being loaded and used) are played first, as test/test_blind_replay.py plays them, but the input
 //       pins change at random instead of as recorded; after the recorded frames the host sends random mailbox words and reads.
+// gen 2: more of the instruction words are meant (small values into the bit-clock, pin and serial registers), and one input pin flips in bursts at about a bit rate (stim.h)
 // R: mean clocks between changes of an input pin (default 200; each run varies it around that by its seed).
 // The stimulus comes from a fixed pseudo-random generator (xorshift64*) seeded by S: it is the same for both builds.
 #include <cstdint>
@@ -22,16 +23,17 @@ typedef Vtt_um_protocol_emulator VTOP;
 
 int main(int argc, char** argv) {
   Verilated::commandArgs(argc, argv);
-  uint64_t seed = 1, clocks = 1000000; std::string mode = "rand", tracefile; uint32_t rate = 200;
+  uint64_t seed = 1, clocks = 1000000; std::string mode = "rand", tracefile; uint32_t rate = 200; int gen = 1;
   for (int i = 1; i < argc; i++) {
     if (!strncmp(argv[i], "+seed=", 6)) seed = strtoull(argv[i] + 6, 0, 10);
     else if (!strncmp(argv[i], "+clocks=", 8)) clocks = strtoull(argv[i] + 8, 0, 10);
     else if (!strncmp(argv[i], "+mode=", 6)) mode = argv[i] + 6;
     else if (!strncmp(argv[i], "+trace=", 7)) tracefile = argv[i] + 7;
     else if (!strncmp(argv[i], "+rate=", 6)) rate = atoi(argv[i] + 6);
+    else if (!strncmp(argv[i], "+gen=", 5)) gen = atoi(argv[i] + 5);
   }
   Stim st;
-  if (!st.init(seed, mode, tracefile, rate)) { fprintf(stderr, "cannot read %s\n", tracefile.c_str()); return 2; }
+  if (!st.init(seed, mode, tracefile, rate, gen)) { fprintf(stderr, "cannot read %s\n", tracefile.c_str()); return 2; }
   VTOP* top = new VTOP;
   int ui = 1 << CSN, uio = 0;
   top->ena = 1; top->ui_in = ui; top->uio_in = uio; top->rst_n = 0; top->clk = 0;
