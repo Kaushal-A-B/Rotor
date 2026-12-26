@@ -1,5 +1,5 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=3: only mutation shard 16 of 20, again (its runner was shut down by GitHub in the first run, 52010003762); same arguments as there.
-PHASE=3
-MUT_SHARDS=20
-MUT_ONLY=16
+# PHASE=2: the 1,927 mutants of the first run (52010003762) that stages 1 and 2 did not kill, against 8 random-program runs of 4,000,000 clocks and 16
+# firmware runs of 3,000,000 clocks, stimulus generator 2 (shard 16 of that run was lost to a runner shutdown and is run again in phase 3).
+PHASE=2
+DEEP_SHARDS=20
