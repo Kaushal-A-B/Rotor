@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 struct Ev { uint64_t t; int kind; int a; int b; };   // kind 0: ui bit a := b;  kind 2: ui bits 0..4 := a and uio := b
@@ -24,10 +25,19 @@ inline bool load_trace(const char* path, Trace& tr) {
   struct Fr { uint64_t c; int cmd, addr, w; };
   std::vector<Fr> frames;
   char tag;
+  int jlast = -1;
   while (fscanf(f, " %c", &tag) == 1) {
     unsigned long long c; int a, b, d, w;
     if (tag == 'C') { if (fscanf(f, "%llu", &c) == 1) tr.cycles = c; }
     else if (tag == 'F') { if (fscanf(f, "%llu %d %d %d", &c, &a, &b, &w) == 4) frames.push_back({c, a, b, w}); }
+    else if (tag == 'J') {      // every input pin as the chip saw it at clock c (a trace recorded from a cocotb run, test_model_match.py with TRACE_DIR)
+      if (fscanf(f, "%llu %d %d", &c, &a, &b) == 3) {
+        uint64_t t = c ? c - 1 : 0;
+        tr.ev.push_back({t, 2, a & 0x1F, b});
+        for (int bit = 5; bit < 8; bit++) if (jlast < 0 || ((jlast ^ a) >> bit & 1)) tr.ev.push_back({t, 0, bit, (a >> bit) & 1});
+        jlast = a;
+      }
+    }
     else if (tag == 'I') { if (fscanf(f, "%llu %d %d", &c, &a, &b) == 3) tr.ev.push_back({c, 2, a, b}); }
     else if (tag == 'O') { if (fscanf(f, "%llu %d %d %d", &c, &a, &b, &d) == 4) tr.outs.push_back({c, a, b, d}); }
   }

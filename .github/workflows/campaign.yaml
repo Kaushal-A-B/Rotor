@@ -46,10 +46,11 @@ jobs:
       - name: Run this shard of the mutants
         run: |
           grep -v '^#' campaign/run.txt > run.env; . ./run.env
-          mkdir -p gl/txt out && tar xJf test/traces/run_traces.tar.xz -C gl/txt
+          mkdir -p gl/txt gl/apptr out && tar xJf test/traces/run_traces.tar.xz -C gl/txt && tar xJf test/traces/app_traces.tar.xz -C gl/apptr
           python3 tools/mutate_fast.py --list | head -1
           LIM=""; [ -n "${MUT_LIMIT:-}" ] && LIM="--limit $MUT_LIMIT"
-          timeout 340m python3 tools/mutate_fast.py --run out/mut_${{ matrix.shard }}.jsonl --shard ${{ matrix.shard }}/$MUT_SHARDS --shuffle --seed 11 --jobs 4 --work $PWD/work --gen 2 $LIM || true
+          IDS=""; [ -n "${MUT_IDS:-}" ] && IDS="--ids $MUT_IDS"
+          timeout 340m python3 tools/mutate_fast.py --run out/mut_${{ matrix.shard }}.jsonl --shard ${{ matrix.shard }}/$MUT_SHARDS --shuffle --seed 11 --jobs ${MUT_JOBS:-4} --work $PWD/work --gen 2 $LIM $IDS || true
       - name: Results
         if: always()
         run: |
@@ -137,8 +138,8 @@ jobs:
       - name: This chunk of the undetected faults against longer stimulus
         run: |
           grep -v '^#' campaign/run.txt > run.env; . ./run.env
-          mkdir -p gl/txt out && tar xJf test/traces/run_traces.tar.xz -C gl/txt
-          timeout 340m tools/gl_fast/fault_deep_ci.sh campaign/fault_survivors.txt ${{ matrix.chunk }} $FDEEP_PER out/fdeep_${{ matrix.chunk }}.txt || true
+          mkdir -p gl/txt gl/apptr out && tar xJf test/traces/run_traces.tar.xz -C gl/txt && tar xJf test/traces/app_traces.tar.xz -C gl/apptr
+          FAULT_TRACES="${FAULT_TRACES:-}" timeout 340m tools/gl_fast/fault_deep_ci.sh campaign/fault_survivors.txt ${{ matrix.chunk }} $FDEEP_PER out/fdeep_${{ matrix.chunk }}.txt || true
       - name: Results
         if: always()
         run: sed 's/^/R /' out/fdeep_${{ matrix.chunk }}.txt

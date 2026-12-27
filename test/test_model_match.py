@@ -306,6 +306,13 @@ async def check(dut, name, pw):
     log = list(pw.log)
     chip = replay(pw, n)
     compare_traces(name, log, chip.trace.changes)
+    if os.environ.get("TRACE_DIR"):
+        # the run as a text trace for the Verilator replayers (tools/gl_fast/trace.h): every input pin as the chip saw it (J), the outputs on every change (O)
+        os.makedirs(os.environ["TRACE_DIR"], exist_ok=True)
+        with open(os.path.join(os.environ["TRACE_DIR"], name.replace(" ", "_") + ".txt"), "w") as f:
+            f.write("C %d\n" % n)
+            f.writelines("J %d %d %d\n" % tuple(r) for r in pw.inlog)
+            f.writelines("O %d %d %d %d\n" % (c, uo & 0x7F, uio, oe) for c, uo, uio, oe in log)
     try:
         st = rtl_state(dut)
     except Exception as e:     # hierarchy not reachable (gate level, other layout)

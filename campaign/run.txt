@@ -1,4 +1,8 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=4: the 1,064 mutants that the first run (52010003762) and its deep phase (52017447715) did not kill, against the full cocotb test suite of the repository.
-PHASE=4
-CC_SHARDS=120
+# PHASE=3: the mutants that no stage has killed yet (campaign/mut_ids.txt: the 633 that survived the full test suite of phase 4, the 79 survivors and the 72
+# lost ones of the rerun of shard 16), against stage 1 which now includes 58 more recorded runs (tools/gl_fast/app_traces.lst, the runs of the cocotb
+# tests of test_model_match.py: the chip's own protocol firmware, with the serial unit, the CRC unit and the receiver), then stage 2.
+PHASE=3
+MUT_SHARDS=40
+MUT_IDS=campaign/mut_ids.txt
+MUT_JOBS=2

@@ -4,6 +4,7 @@
 # LISTFILE has one fault id per line (2*pin + stuck value, pin as in faults.tsv). Chunk CHUNK takes the lines CHUNK*N .. CHUNK*N+N-1. Each fault is run against
 # longer random stimulus compared with the fault-free netlist: three random-program runs of 2,000,000 clocks and three runs with the host frames of recorded
 # firmware (qi.1, ho_spiflash.1, usb_request.1) and random pins, 2,000,000 clocks each (faultsim +fuzz). OUTFILE has one line per fault like fault_ci.sh's.
+# With FAULT_TRACES=FILE (a list of recorded runs, one per line, e.g. tools/gl_fast/fault_app_traces.lst) it runs those instead of the random stimulus.
 set -eu
 list=$1; chunk=$2; per=$3; out=$4
 here=$(cd "$(dirname "$0")" && pwd)
@@ -35,6 +36,10 @@ for w in range(W):
 P
 i=0
 while [ "$i" -lt "$W" ]; do
+  if [ -n "${FAULT_TRACES:-}" ]; then
+    "$work/fs/replay" +list="$work/list$i.txt" $(cat "$FAULT_TRACES") > "$work/res$i.txt" &
+    i=$((i + 1)); continue
+  fi
   "$work/fs/replay" +list="$work/list$i.txt" +gen=2 +fuzz=31,2000000 +fuzz=32,2000000 +fuzz=33,2000000 \
     +fuzz=34,2000000,gl/txt/qi.1.txt +fuzz=35,2000000,gl/txt/ho_spiflash.1.txt +fuzz=36,2000000,gl/txt/usb_request.1.txt > "$work/res$i.txt" &
   i=$((i + 1))

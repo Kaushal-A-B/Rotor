@@ -3,7 +3,7 @@
 [real-recordings.md](real-recordings.md) records and replays real devices' waveforms: the chip *reproduces* a recording. This page is the other direction, the one the
 competition is about: the chip is **the device** and a **real host** talks to it.
 
-Two devices, four captures, each from a real host talking to a real device. First, an I2C EEPROM: a public logic-analyser capture of a PC reading a monitor's EDID memory over I2C (the sigrok-dumps collection, two monitors) holds both sides of the conversation on one wire.
+Two devices and four captures to begin with, then four more devices and six more captures, each from a real host talking to a real device. First, an I2C EEPROM: a public logic-analyser capture of a PC reading a monitor's EDID memory over I2C (the sigrok-dumps collection, two monitors) holds both sides of the conversation on one wire.
 `tools/emulate_real.py` takes the host's side of it and plays it into the chip with the bus closed in the simulation: the level the chip sees on SDA is the host's level
 AND NOT the chip pulling the line low, as on a real open-drain bus. The chip runs `programs/i2c_eeprom_slave.pws`, a new 7-bit-address-0x50 serial EEPROM (an address pointer
 set by a write, sequential reads, repeated start), and its data memory holds the monitor's 128 bytes (the bytes the monitor sent in the capture, as one fills an emulator
@@ -36,6 +36,37 @@ leaves it alone at every other bit. The last read of the second capture returns 
 
 All four pass on the RTL and on the netlist of the submitted layout (the netlist run is `tools/emulate_real.py [--kind mdio] --bin gl/vl/emul_gl/replay`); the CI job `fastsim` runs the RTL, and the
 `gl_fast` job of the `gds` workflow runs the netlist.
+
+## Devices the host writes to as well: an EEPROM, a clock, an I/O expander, a potentiometer
+
+The first captures only read. `programs/i2c_regfile_slave.pws` is a slave with a writable register file: the first byte of a write sets a pointer, the next bytes are stored at it
+and the pointer moves on (inside the 16-byte write page of a 24xx EEPROM, or not at all for a register that is written again and again), a read returns the register at the pointer.
+Its address, page size, pointer wrap, increment and "this register is read from that one" (an I/O expander whose pins are wired to its output latches) are assembler parameters
+(`.default`, overridden with `-D`). It is the same program for all four devices; only the parameters differ. The recordings (sigrok-dumps again, `tools/real_files.txt`) are of real hosts doing
+read, write, read-back:
+
+| Recording | Device | Parameters | Clock pulses checked | Differences | sigrok annotations: recording / simulated bus |
+|---|---|---|---|---|---|
+| `24aa025uid_seqrndread8_pagewrite8_seqrndread8` | Microchip 24AA025UID EEPROM | page 16 | 288 | 0 | 333 / 333 identical |
+| `24aa025uid_seqrndread16_pagewrite16_seqrndread16` | the same | page 16 | 504 | 0 | 573 / 573 identical |
+| `24aa025uid_seqrndread32_pagewrite16crosspageboundary_seqrndread32` | the same: a 16-byte page written from the middle of the page, so that it wraps | page 16 | 792 | 0 | 893 / 893 identical |
+| `rtc_ds1307_200khz` | Dallas DS1307 clock, seven time registers read seven times | 64 registers | 630 | 0 | 735 / 735 identical |
+| `ad5258_write_63_read_100bytes_restart` | AD5258 digital potentiometer: write 0x3F, then read the register 100 times over | no increment | 954 | 0 | 1068 / 1068 identical |
+| `mcp23017_counter_init_ab_write_read` | MCP23017 I/O expander counting on its outputs: 254 transactions, a write of the latches then a read of the pins | pins read the latches | 7013 | 0 | 8467 / 8467 identical |
+
+How the device's contents are found, so that nothing is made up: `tools/emulate_real.py --rw` first replays the recording through a model of the register file (pointer, page wrap,
+increment, aliased registers). A register that a read returns before anything wrote it gives that register's contents at the start of the recording (this is what the data memory is
+filled with); a read of a register that was written earlier is a prediction, and the model counts it as agreeing or disagreeing with what the real device returned. All six recordings
+give 0 disagreements (8, 16, 32, 42, 100 and 167 predicted reads), so the model is a description of the real parts and not tuned to the chip. Then the same three checks as above are made
+on the chip, and they also include what was written: a page written in the middle wraps within the page in the recording, and the chip returns the same bytes after the wrap.
+
+The recordings of the 24AA025UID are 1.25 s of a 4 MHz logic analyser with the bus idle most of the time; stretches in which neither line changes are cut to 20,000 samples
+(`--max-idle`, `emulate_real.py` says so); the sigrok annotations of the full recordings and of the shortened ones are identical for the three EEPROM captures.
+These also pass on the netlist of the submitted layout (`tools/emulate_rw_devices.sh PATH/TO/emul/replay`; CI jobs `fastsim` and `gl_fast`).
+
+What this adds to the first two devices: writes, a second kind of bus behaviour (page wrap, a register that does not advance, an aliased read) and four more real parts, on top of
+the EDID EEPROM and the PHY. What it still does not show is the same as before: the time scale of the recordings is changed to what the polling firmware can follow, and the
+internal write cycle of a real EEPROM (which makes it not answer for a few milliseconds) is not modelled; the host in these recordings waits it out.
 
 ## How the time scale is chosen
 
