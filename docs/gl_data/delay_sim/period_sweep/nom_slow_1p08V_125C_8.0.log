@@ -1,0 +1,2 @@
+  first difference at clock 20026: model uo=01 uio=00 oe=00, chip uo=00 uio=00 oe=00
+RESULT 43644 clocks, 22539 differences (first at 20026), 0 output changes

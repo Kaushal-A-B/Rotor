@@ -9,6 +9,6 @@ mkdir -p realdata
 while read -r f; do
   [ -n "$f" ] || continue
   mkdir -p "realdata/$(dirname "$f")"
-  [ -f "realdata/$f" ] || curl -sfL -o "realdata/$f" "https://raw.githubusercontent.com/sigrokproject/sigrok-dumps/master/$f"
+  [ -f "realdata/$f" ] || curl -sfL --retry 6 --retry-all-errors --retry-delay 3 -o "realdata/$f" "https://raw.githubusercontent.com/sigrokproject/sigrok-dumps/master/$f"
 done < tools/real_files.txt
 (cd realdata && sha256sum -c ../tools/real_sha256.txt --quiet) && echo "all recordings present and unchanged"

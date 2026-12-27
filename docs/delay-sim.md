@@ -25,6 +25,34 @@ Choosing when the inputs change matters, and it showed in a first control: with 
 than in the zero-delay run, which fits the chip's clock tree reaching its flip-flops later than 0.3 ns after the pin edge, so that a pin that changes 0.3 ns after the edge is already
 captured at that edge. The 2 ns of the table is after that; what the real board does is set by the Tiny Tapeout shell's pin timing, which this bench does not model.
 
+## Five protocols, not one
+
+The same bench on four more recorded runs, at all three corners (`gl_data/delay_sim/more/`): 12 more runs, every one with 0 differences.
+
+| Run | What it exercises | Clocks | Output changes | Differences at slow / typical / fast |
+|---|---|---|---|---|
+| `em4100.3` | EM4100 RFID tag | 49,708 | 200 | 0 / 0 / 0 |
+| `rc_encode.4` | an infrared remote-control encoder | 42,892 | 50 | 0 / 0 / 0 |
+| `morse.1` | a Morse sender | 37,639 | 38 | 0 / 0 / 0 |
+| `tdm_audio.1` | TDM audio frame (the run that reads an unwritten word) | 60,000 | 389 | 0 / 0 / 0 |
+
+## How fast can the same trace be clocked
+
+The bench was repeated with the clock period shortened (input changes at 2 ns after the edge and outputs read one nanosecond before the next edge, as at 15 ns; the testbench uses
+half period P/2 and a read at P-1), on `ook.5` (43,644 clocks), slow and typical corners (`gl_data/delay_sim/period_sweep/`):
+
+| Clock period | slow corner (1.08 V, 125 C) | typical corner (1.20 V, 25 C) |
+|---|---|---|
+| 14, 13, 12, 11, 10 ns | 0 differences | 0 differences |
+| 9, 8 ns | fails at clock 20,026, the first output change | 0 differences |
+| 7, 6 ns | fails at clock 20,026 | 0 differences |
+| 5, 4 ns | fails at clock 20,026 | fails at clock 20,026 |
+
+A sweep that breaks is evidence that the bench is sensitive to the delays and that the layout is not exercised only at a lucky period: at the slow corner this trace needs more than 9 ns, at the typical
+corner between 5 and 6 ns. **It is not a margin proof for 15 ns.** The trace uses some paths and not others, Icarus checks no setup or hold time, and the critical path of the
+whole design (slow-corner setup slack +0.064 ns at 15 ns in the layout flow's static timing analysis) is not the one this trace exercises; the sweep says only that the
+paths it does exercise have a large margin at the slow corner.
+
 ## What it shows, and what it does not
 
 - It shows that with the real cell and wire delays of the layout, at the 15 ns clock, in each of the three corners, one protocol run of 43,644 clocks produces the model's pins at every clock:
