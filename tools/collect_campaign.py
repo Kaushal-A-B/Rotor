@@ -17,10 +17,10 @@ os.makedirs(out, exist_ok=True)
 repo = subprocess.run(["gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], capture_output=True, text=True, check=True).stdout.strip()
 jobs = [json.loads(l) for l in subprocess.run(["gh", "api", "--paginate", "repos/%s/actions/runs/%s/jobs?per_page=100" % (repo, run), "--jq", ".jobs[]|{id,name,status,conclusion}"],
                                             capture_output=True, text=True, check=True).stdout.splitlines() if l.strip()]
-muts, faults, deep, cc, fdeep = {}, {}, {}, {}, {}
+muts, faults, deep, cc, fdeep, eq, ctl = {}, {}, {}, {}, {}, {}, []
 done = skipped = 0
 for j in jobs:
-    m = re.match(r"^(mutation|fault|deep|cocotb|fdeep) \((\d+)\)$", j["name"])
+    m = re.match(r"^(mutation|fault|deep|cocotb|fdeep|equiv) \((\d+)\)$", j["name"])
     if not m or j["status"] != "completed" or j["conclusion"] == "skipped":
         skipped += bool(m)
         continue
@@ -32,7 +32,13 @@ for j in jobs:
         if not r:
             continue
         body = r.group(1)
-        if kind in ("mutation", "deep", "cocotb"):
+        if kind == "equiv":
+            rec = json.loads(body)
+            if "id" in rec:
+                eq[rec["id"]] = rec
+            else:
+                ctl.append(rec)
+        elif kind in ("mutation", "deep", "cocotb"):
             rec = json.loads(body)
             {"mutation": muts, "deep": deep, "cocotb": cc}[kind][rec["id"]] = rec
         else:
@@ -47,10 +53,15 @@ with open(os.path.join(out, "mutation_deep.jsonl"), "w") as f:
 with open(os.path.join(out, "mutation_cocotb.jsonl"), "w") as f:
     for i in sorted(cc):
         f.write(json.dumps(cc[i]) + "\n")
+with open(os.path.join(out, "equiv.jsonl"), "w") as f:
+    for i in sorted(eq):
+        f.write(json.dumps(eq[i]) + "\n")
+    for c in ctl:
+        f.write(json.dumps(c) + "\n")
 with open(os.path.join(out, "faults.txt"), "w") as f:
     for i in sorted(faults):
         f.write(faults[i] + "\n")
 with open(os.path.join(out, "faults_deep.txt"), "w") as f:
     for i in sorted(fdeep):
         f.write(fdeep[i] + "\n")
-print("%d finished jobs; %d mutants, %d faults, %d deep mutants, %d against the cocotb suite, %d deep faults" % (done, len(muts), len(faults), len(deep), len(cc), len(fdeep)))
+print("%d finished jobs; %d mutants, %d faults, %d deep mutants, %d against the cocotb suite, %d deep faults, %d equivalence verdicts" % (done, len(muts), len(faults), len(deep), len(cc), len(fdeep), len(eq)))

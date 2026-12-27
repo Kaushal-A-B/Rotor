@@ -1,7 +1,5 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=5: the 43,409 stuck-at faults that the first fault run (52010003762) did not detect (campaign/fault_survivors.txt), 200 per job, against the 58 recorded runs of
-# the chip's own protocol firmware and two recorded blind runs with a CRC (tools/gl_fast/fault_app_traces.lst; the first run's stimulus hardly reached the serial unit or the CRC unit).
-PHASE=5
-FDEEP_CHUNKS=218
-FDEEP_PER=200
-FAULT_TRACES=tools/gl_fast/fault_app_traces.lst
+# PHASE=6: the 680 mutants that survived everything so far (campaign/equiv_ids.txt): is each one the same circuit as the original? (tools/mut_equiv.py, a register-cut SAT proof per mutant)
+PHASE=6
+EQ_SHARDS=40
+EQ_IDS=campaign/equiv_ids.txt

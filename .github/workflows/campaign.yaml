@@ -18,13 +18,14 @@ jobs:
       deep: ${{ steps.p.outputs.deep }}
       fdeep: ${{ steps.p.outputs.fdeep }}
       cc: ${{ steps.p.outputs.cc }}
+      eq: ${{ steps.p.outputs.eq }}
     steps:
       - uses: actions/checkout@v7
       - id: p
         run: |
           grep -v '^#' campaign/run.txt > run.env; . ./run.env
           echo "phase=${PHASE:-1}" >> "$GITHUB_OUTPUT"
-          for k in "mut ${MUT_SHARDS:-1}" "fault ${FAULT_CHUNKS:-1}" "deep ${DEEP_SHARDS:-1}" "fdeep ${FDEEP_CHUNKS:-1}" "cc ${CC_SHARDS:-1}"; do
+          for k in "mut ${MUT_SHARDS:-1}" "fault ${FAULT_CHUNKS:-1}" "deep ${DEEP_SHARDS:-1}" "fdeep ${FDEEP_CHUNKS:-1}" "cc ${CC_SHARDS:-1}" "eq ${EQ_SHARDS:-1}"; do
             set -- $k
             echo "$1=$(python3 -c "print(list(range($2)))")" >> "$GITHUB_OUTPUT"
           done
@@ -60,6 +61,35 @@ jobs:
         if: always()
         with:
           name: mut_${{ matrix.shard }}
+          path: out/
+
+  # phase 6: for each mutant that nothing killed, is it the same circuit as the original? (tools/mut_equiv.py: register-cut SAT proof of
+  # docs/mutation_data/prove_equiv.sh; the controls inside it must come out as expected or the job fails)
+  equiv:
+    needs: prepare
+    if: needs.prepare.outputs.phase == '6'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.prepare.outputs.eq) }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y yosys
+      - name: Prove this shard of the survivors
+        run: |
+          grep -v '^#' campaign/run.txt > run.env; . ./run.env
+          yosys -V
+          mkdir -p out
+          timeout 340m python3 tools/mut_equiv.py ${EQ_IDS:-campaign/equiv_ids.txt} --control --shard ${{ matrix.shard }}/$EQ_SHARDS --out out/eq_${{ matrix.shard }}.jsonl --work $PWD/work
+      - name: Results
+        if: always()
+        run: sed 's/^/R /' out/eq_${{ matrix.shard }}.jsonl
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: eq_${{ matrix.shard }}
           path: out/
 
   fault:
