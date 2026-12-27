@@ -73,7 +73,7 @@ with the same Yosys version).
 - **Initial state.** Flops and latches are compared by what they do from any state, not by their power-up value: there is none in
   silicon.
 - **Timing.** The proof says the function is the same, not that it is fast enough. Timing is closed by the flow's static timing analysis
-  (setup +0.11 ns in the slowest corner).
+  (setup +0.064 ns in the slowest corner).
 - **Power, the physical layout, DRC.** The flow's own checks (LVS, antenna, precheck) cover those.
 - **Matching by name.** A register is matched to its partner by a net name they share. A wrong match cannot pass: it would make the
   D logic differ. A netlist that matched every register but had *extra* logic that reaches nothing would still pass (it is unobservable).

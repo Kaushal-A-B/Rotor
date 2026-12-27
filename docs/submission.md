@@ -100,7 +100,7 @@ In the last batch the blind agents needed between about a dozen and thirty tool 
 ## 5. Physical result, stated plainly
 
 Passing the Tiny Tapeout flow at a 15 ns clock (from the CI run of the final commit; the logs are CI artifacts, not in the repository): 34,528 standard cells and one SRAM macro, 45% of the core,
-0 routing DRC, LVS and antenna violations in the flow's own reports. The worst setup slack in the slowest corner is **+0.11 ns**, which is thin.
+0 routing DRC, LVS and antenna violations in the flow's own reports. The worst setup slack in the slowest corner is **+0.064 ns**, which is thin.
 The Tiny Tapeout precheck (KLayout DRC with the sg13cmos5l rule deck, pin, boundary and layer checks) and the gate-level test pass.
 **Checks that are switched off in `src/config.json`:** OpenROAD's IR-drop report (it flags the SRAM macro's LEF obstruction band, a known
 failure of this flow version that other entries and the unmodified Tiny Tapeout SRAM example reach too; the GDS has no metal there and
