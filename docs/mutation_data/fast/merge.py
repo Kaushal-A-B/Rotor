@@ -17,7 +17,7 @@ def load(name):
                 out.append(json.loads(l))
     return out
 
-stages = ["first_pass", "shard16_pieces", "lost_shard_local", "deep_phase", "cocotb_suite", "new_traces_phase3"]
+stages = ["first_pass", "shard16_pieces", "lost_shard_local", "deep_phase", "cocotb_suite", "new_traces_phase3", "deep_tail"] + (["cocotb_tail"] if os.path.exists(os.path.join(here, "cocotb_tail.jsonl.xz")) else [])
 rec = {}
 for st in stages:
     for r in load(st):

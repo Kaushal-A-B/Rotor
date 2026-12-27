@@ -1,6 +1,5 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=2: the 67 mutants that were evaluated only at the strength of the first stages (the pieces of the lost shard 16 and the shard 36 of phase 3) and survived:
-# the deep random stimulus. The ones left go to phase 4 (full cocotb suite).
-PHASE=2
-DEEP_SHARDS=34
-DEEP_IDS=campaign/tail_ids.txt
+# PHASE=4: the 40 mutants of campaign/tail_ids.txt that the deep phase (run 52120263124) did not kill, against the full cocotb test suite of the repository.
+PHASE=4
+CC_SHARDS=20
+CC_IDS=campaign/tail_cc.txt
