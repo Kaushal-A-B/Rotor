@@ -10,9 +10,9 @@ firmware, all at once, one per thread.
 - [Instruction set](docs/isa.md)
 - `src/` RTL, `test/` cocotb tests (`cd test && make`)
 - `formal/` SymbiYosys proofs of thread isolation and pin timing (`formal/run.sh prove`), and a proof of the instruction set against a specification written from the manual ([docs/isa-proof.md](docs/isa-proof.md), `formal/isa.sh`)
-- `tools/pwasm.py` assembler, `programs/` thirty-five pieces of firmware
+- `tools/pwasm.py` assembler, `programs/` thirty-eight pieces of firmware
 - [Checked by sigrok's decoders](docs/decoders.md): forty-one protocols and devices read back correctly by an independent implementation; with the blind test, a test for every protocol decoder sigrok has (104 of 112, [accounting](docs/sigrok_accounting.md), with the caveats there)
-- `docs/gatelevel-replay.md`: 34 blind protocols run on the gate-level netlist, agreeing with the model at every clock
+- `docs/gatelevel-replay.md`: 174 recorded runs (89.5 million clocks) and 1.87 billion clocks of random stimulus run on the gate-level netlist, agreeing with the model at every clock; [delay-annotated simulation](docs/delay-sim.md); [stuck-at faults](docs/fault-campaign.md); [mutation testing](docs/mutation.md); [the chip as the device](docs/device-emulation.md)
 - `heldout/`: eight protocols programmed by agents that saw no repository ([blind/HELDOUT.md](blind/HELDOUT.md)); `test/test_real.py`: public recordings of real devices played into the chip ([docs/real-recordings.md](docs/real-recordings.md))
 - `tools/verify_all.sh` re-runs the checks from a fresh clone and prints a table (`--full` for everything that runs without the gate-level flow)
 - `tools/pwcheck.py` static timing certifier for firmware, `pwasm.py --check` ([how it works](docs/timing-check.md))

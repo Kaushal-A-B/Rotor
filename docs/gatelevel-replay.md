@@ -3,6 +3,8 @@
 The equivalence proof ([equivalence.md](equivalence.md)) says the submitted netlist computes the same as the RTL for every input. This is the other kind of evidence,
 that a reader can see: the firmware of the blind protocols is run **on the netlist** and compared with the model **at every clock**.
 
+**Update (27 December):** this page describes the first, Icarus-based version (34 runs, 6.4 million clocks, zero delay). The same comparison now runs in Verilator ([`tools/gl_fast/`](../tools/gl_fast/README.md)) on **174 recorded runs, 89.5 million clocks** (116 blind-protocol runs and 58 runs of the chip's own protocol firmware), and on 1.87 billion clocks of random stimulus in lockstep with the RTL; with cell and wire delays see [delay-sim.md](delay-sim.md). Everything below is the original 34-run description and is kept as it was.
+
 For each of 34 protocols (one recorded run each, the shortest; the 34 are the shortest of the 53 blind protocols whose model runs were at hand), the host frames and input-pin changes the Python model saw are played into
 the Icarus simulation of the netlist of the final layout (the `tt_submission` artifact of the `gds` run for commit `1a4ebd1`, which has the same netlist as every later commit),
 and the output pins must equal the model's at every clock (`blind/gl_replay.sh`, the test is `test/test_blind_replay.py` with `GATES=yes`). Any output bit that reads X or Z fails the run.

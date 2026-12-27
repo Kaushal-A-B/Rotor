@@ -47,7 +47,7 @@ The four ARM and USB-PD protocols are bits the host built and the chip plays. 10
 The three required ones (UART, SPI, I2C) run **together, one per thread**, with the UART edges staying on their bit
 grid to the clock while the other threads run. Both stretch goals are covered: **USB low-speed** in both directions
 (SYNC, NRZI, bit stuffing, CRC-5, CRC-16, SE0) and **10BASE-T** frame transmit (Manchester, preamble, SFD,
-FCS; transmit only). Thirty-five programs in all, with an assembler and a browser playground
+FCS; transmit only). Thirty-eight programs in all, with an assembler and a browser playground
 (https://kaushal-a-b.github.io/Rotor/).
 
 ### A new protocol, start to finish, and what it can and cannot do
@@ -92,7 +92,9 @@ In the last batch the blind agents needed between about a dozen and thirty tool 
 | Formal | SymbiYosys proofs of thread isolation, pin timing and reset values, by k-induction on a copy of the core with 16-word memories (not protocol correctness; [formal.md](formal.md)). A second proof checks every instruction against a specification written from the manual, with 38 wrong cores that must fail it ([isa-proof.md](isa-proof.md)) |
 | Timing proof for firmware | `tools/pwcheck.py` |
 | Gate level | simulation of the placed netlist in CI (`gl_test`), and a SAT proof that the routed netlist is the same circuit as the RTL, registers matched one to one, with a planted-fault control ([equivalence.md](equivalence.md)) |
-| Mutation testing | `tools/mutate.py` breaks the RTL one token or statement at a time. The unadapted score on the current RTL is 50 of 60 random mutants caught (83%); the 10 survivors are one proved equivalent, four real test gaps (since covered by tests), five not provable ([mutation.md](mutation.md)). Earlier campaigns scored 33 of 40 and 26 of 30, measured after adapting tests |
+| Mutation testing | every one of the 7,190 mutants of the RTL (`tools/mutate_fast.py`, 42 operators) run in the cloud: 5,679 of the 6,316 mutants of the chip's code are caught (89.9%); of the 637 survivors 83 are proved equivalent and 554 are neither caught nor proved equivalent (not reachable-proven; [mutation.md](mutation.md)). The earlier unadapted random sample scored 50 of 60 (83%) |
+| Faults | all 67,792 stuck-at faults of the placed netlist: 65.9% change a pin in the recorded runs, weak groups listed ([fault-campaign.md](fault-campaign.md)) |
+| Delays | the placed netlist with the layout's cell and wire delays, five protocols, three corners, 0 differences ([delay-sim.md](delay-sim.md)) |
 | Flow | Tiny Tapeout GDS, precheck, gate-level test and viewer all pass in CI; 8x4 tiles at 66.7 MHz |
 
 ## 5. Physical result, stated plainly

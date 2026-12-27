@@ -33,7 +33,7 @@ None of the 2,071 is detected (checked), so: 44,649 of the 65,721 faults that ch
 
 ## The weak spot that the first stage showed, and how it was found
 
-The first stage detected 36.0%, and nearly nothing in the serial unit and the CRC unit. The faults were attributed to the register they feed (`/tmp/attr.py` of the session, a forward search of the netlist to a named register):
+The first stage detected 36.0%, and nearly nothing in the serial unit and the CRC unit. The faults were attributed to the register they feed (`tools/gl_fast/attribute_faults.py`, a forward search of the netlist to a named register):
 
 | Register group (netlist faults feeding it) | Detected after stage 1 | After stage 2 |
 |---|---|---|

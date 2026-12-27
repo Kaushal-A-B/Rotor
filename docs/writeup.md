@@ -15,7 +15,7 @@ sender's clock.
 
 On top of that sits a per-thread serial unit (NRZI, bit stuffing, Manchester,
 differential pin pairs, end-of-packet detection) and a shared CRC unit, for the
-protocols that are too fast or too fiddly to bit-bang. Thirty-five pieces of firmware
+protocols that are too fast or too fiddly to bit-bang. Thirty-eight pieces of firmware
 run on the same silicon, and every protocol decoder that sigrok has (104 of its 112; the other eight measure or filter) has a test that drives the chip's pins into it (4 of them on a patched copy of the decoder, one at the I2C layer only, some reading only part of the wire; see below):
 sigrok is an independent open-source logic-analyser toolkit (`docs/decoders.md`, `docs/sigrok_accounting.md`). Some programs drive a bus: UART (send and receive), SPI master,
 I2C master with clock stretching, USB low-speed packets (send and receive, CRC-5
@@ -42,8 +42,12 @@ config register and a temperature that moves, and a PS/2 keyboard that sends sca
 | Instruction set | all 32 instructions proved equal to a specification written from the manual, for every instruction word and state; 38 wrong cores each make the proof fail | `docs/isa-proof.md`, CI job `isa` |
 | Isolation and pin timing | threads cannot affect each other, a pin changes only on its owner's tick, reset values; 10 wrong cores caught | `docs/formal.md`, CI job `formal` |
 | Firmware timing | a static certifier proves a program meets its tick, with the host-memory assumption stated | `docs/timing-check.md` |
-| Gate level | netlist proved equal to the RTL (register by register, six planted faults are caught); gate-level tests pass; firmware of 34 blind protocols replayed on the netlist agrees with the model at every one of 6.4 million clocks (no cell delays) | `docs/equivalence.md`, `docs/gatelevel-replay.md`, CI job `gds` |
-| Strength of the tests | mutation testing: 50 of 60 random RTL mutants caught before any test was adapted; the gaps found are closed | `docs/mutation.md` |
+| Gate level | netlist proved equal to the RTL (register by register, six planted faults are caught); gate-level tests pass; **174 recorded runs (116 blind-protocol runs and 58 runs of the chip's own protocol firmware, 89.5 million clocks) replayed on the netlist of the submitted layout agree with the model at every clock; 156 random-stimulus runs, 1.87 billion clocks, identical on RTL and netlist** (no cell delays) | `docs/equivalence.md`, `docs/gatelevel-replay.md`, `tools/gl_fast/README.md`, CI job `gds` |
+| Cell and wire delays | the netlist annotated with the layout's SDF files, simulated at the real 15 ns clock: five protocols, three corners, 0 differences from the model in all 15 runs, and a control that must fail does; the same trace at shorter periods passes down to 10 ns (slow) and 6 ns (typical) and breaks below, which shows the bench is sensitive; it is not a margin proof | `docs/delay-sim.md` |
+| Timing proofs | six theorems about the hardware-timed pins by k-induction, and 16 wrong cores that each make a proof fail | `docs/timing-proof.md`, CI job `formal` |
+| The chip as the device | a real host's recorded I2C and MDIO traffic (monitor EDID EEPROM, an Ethernet PHY, three EEPROM transactions, a clock, a potentiometer, an I/O expander) is played against the chip as the slave: it answers at the same clocks as the real part, 0 differences, and sigrok decodes the simulated bus as it decodes the recording | `docs/device-emulation.md`, CI jobs `fastsim`, `gl_fast` |
+| Faults in the netlist | all 67,792 stuck-at faults on the output pins of the submitted netlist simulated against the recorded runs: 65.9% detected (67.9% of those that change the circuit); the weak groups (receiver data, CRC polynomial) are listed | `docs/fault-campaign.md` |
+| Strength of the tests | mutation testing of every RTL mutant (7,190, 42 operators): **5,679 of 6,316 mutants of the chip's code killed (89.9%)**; 83 of the 637 survivors proved equivalent, 554 not killed and not proven equivalent; the earlier unadapted sample was 50 of 60 | `docs/mutation.md` |
 | Not done | no FPGA run, no real device on the pins (only recordings of real devices), no tapeout result | limits below |
 
 ## What is new and what is not
