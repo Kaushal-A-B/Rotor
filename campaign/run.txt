@@ -1,8 +1,7 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=3: the mutants that no stage has killed yet (campaign/mut_ids.txt: the 633 that survived the full test suite of phase 4, the 79 survivors and the 72
-# lost ones of the rerun of shard 16), against stage 1 which now includes 58 more recorded runs (tools/gl_fast/app_traces.lst, the runs of the cocotb
-# tests of test_model_match.py: the chip's own protocol firmware, with the serial unit, the CRC unit and the receiver), then stage 2.
-PHASE=3
-MUT_SHARDS=40
-MUT_IDS=campaign/mut_ids.txt
-MUT_JOBS=2
+# PHASE=5: the 43,409 stuck-at faults that the first fault run (52010003762) did not detect (campaign/fault_survivors.txt), 200 per job, against the 58 recorded runs of
+# the chip's own protocol firmware and two recorded blind runs with a CRC (tools/gl_fast/fault_app_traces.lst; the first run's stimulus hardly reached the serial unit or the CRC unit).
+PHASE=5
+FDEEP_CHUNKS=218
+FDEEP_PER=200
+FAULT_TRACES=tools/gl_fast/fault_app_traces.lst
