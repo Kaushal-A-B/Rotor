@@ -38,10 +38,18 @@ for fn in sys.argv[1:]:
         r = json.loads(l)
         if "id" in r:
             eq[r["id"]] = r["verdict"]
+# lines 23-29 and 77-83 of src/pw_mem.v are the PW_BEHAV branch (formal flow only): not part of the chip, no build here defines PW_BEHAV
+dead = [r for r in rec.values() if r["file"] == "src/pw_mem.v" and (23 <= r["line"] <= 29 or 77 <= r["line"] <= 83)]
+print("mutants in the PW_BEHAV branch of pw_mem.v (code that is not in the chip):", len(dead), dict(collections.Counter(r["status"] for r in dead)))
+live = [r for r in rec.values() if r not in dead and r["status"] != "invalid"]
+k = sum(r["status"] == "killed" for r in live)
+print("without them: %d valid mutants, %d killed (%.1f%%), %d survivors" % (len(live), k, 100.0 * k / len(live), len(live) - k))
 surv = [r for r in rec.values() if r["status"] == "survived"]
 if eq:
     v = collections.Counter(eq.get(r["id"], "NOT-RUN") for r in surv)
     print("survivors by equivalence proof:", dict(v))
+    sl = [r for r in surv if r not in dead]
+    print("without the PW_BEHAV branch:", dict(collections.Counter(eq.get(r["id"], "NOT-RUN") for r in sl)))
     byop = collections.defaultdict(collections.Counter)
     for r in surv:
         byop[r["op"]][eq.get(r["id"], "NOT-RUN")] += 1

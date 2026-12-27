@@ -144,6 +144,52 @@ passed. The comparison with the campaign's kill exposed it. With the option remo
 branches of the synthesised logic contain undefined constants; they are identical in original and mutant and are treated as 0 in both.
 A mutant that removes a register altogether cannot be matched by name and is reported `NOT-PROVEN`.
 
+## The large campaign: every mutant of the RTL, in the cloud
+
+The campaigns above ran the cocotb tests on hand-drawn samples. This one runs **all 7,190 mutants** that `tools/mutate_fast.py` makes of `src/pw_core.v`, `src/pw_host.v` and `src/pw_mem.v`
+(the 27 operators of `tools/mutate.py` plus 15 more: literals, operand replacement, variable replacement, stuck-at values, constant comparisons) as parallel CI jobs
+([`campaign.yaml`](../.github/workflows/campaign.yaml); the data is in [`mutation_data/fast/`](mutation_data/fast/), the tally script is `mutation_data/fast/merge.py`). A mutant goes
+through the stages below, in order, and is killed by the first that sees a difference in an output pin of the chip:
+
+| Stage | What it runs | Killed |
+|---|---|---|
+| 1. recorded runs | the 29 blind-protocol runs the fast simulator uses, then random firmware at gen-2 stimulus (3 random-program runs of 1.5M clocks), as in `tools/gl_fast/README.md` | 4,136 of 6,063 valid (68.2%) in the first pass |
+| 2. deep random stimulus | 8 random-program runs of 4M clocks and 16 firmware runs of 3M clocks, on the 1,927 survivors | 863 |
+| 3. the repository's cocotb suite | `test`, `test_memory`, `test_serial`, `test_protocols` (the five stages of `tools/mutate_cocotb_fast.py`), on the 1,064 survivors | 413 |
+| 4. 58 more recorded runs | the chip's own protocol firmware (USB, CAN, HDLC, Ethernet, Modbus, DShot, CRC, bit stuffing, memory, I2C ...), exported from `test/test_model_match.py`, on the 712 survivors that were not yet judged by them | 31 |
+| the pieces that CI lost | shard 16 of the first pass and the shard 36 of stage 4 were shut down under the runner (the runner reported "received a shutdown signal", three times, after about 6 minutes); their mutants were run again in small pieces or one by one here, each with the same stages | 169 + 28 + 27 deep + 12 cocotb |
+
+**Result: 5,679 of 6,316 mutants of code that is in the chip killed (89.9%); 637 survive.** 815 mutants do not build and are not counted, and 59 more are in the `PW_BEHAV` branch of `src/pw_mem.v`, the behavioural memory that only the formal flow uses and that no simulation here builds: they cannot be killed and are not counted either (counted anyway, the score is 5,679 of 6,375, 89.1%). `python3 docs/mutation_data/fast/merge.py` prints all of this.
+
+Why the new recorded runs matter less than the earlier stages: they were added after the fault campaign showed that the serial and CRC units were hardly observed by the blind runs
+(see [fault-campaign.md](fault-campaign.md)); of the survivors of the first three stages they killed only 31 of 712, so the survivors are not mainly a lack of firmware.
+
+### The survivors, and which of them are the same circuit
+
+For every survivor the register-cut equivalence proof of the third campaign is run (`tools/mut_equiv.py`, which uses `mutation_data/prove_equiv.sh`; Yosys 0.52 in CI): original and mutant
+are synthesised the same way, their registers matched by name and cut out, and one SAT call shows whether the logic between the cuts is the same for every value of inputs and registers.
+Each CI job first checks the check: the original against itself must come out `EQUIVALENT` and mutants 176 and 76 (killed by the tests) must come out `NOT-PROVEN`; all 40+ jobs passed this.
+
+| | Survivors | Of which |
+|---|---|---|
+| `EQUIVALENT` (a proof: the mutant is the same circuit) | **83** (and the 59 in the `PW_BEHAV` branch) | 80 in `pw_core.v`, 2 in `pw_mem.v`, 1 in `pw_host.v` |
+| `NOT-PROVEN` | **554** | 467 in `pw_core.v`, 70 in `pw_host.v`, 17 in `pw_mem.v` |
+
+Excluding the proven-equivalent ones, **5,679 of 5,679 + 554 = 6,233 mutants that change the circuit or are not proven equal to it are killed (91.1%).**
+
+**`NOT-PROVEN` is not "a bug the tests miss".** It means that the logic differs for *some* values of the registers. Whether the program can reach those values is a separate question that this check does not answer:
+many mutants change a register that the program cannot make different, an unreachable counter value, or the reset value of a flop that is written before it is read. I did not go through the 554 by hand;
+the third campaign's survivors (section above) were read one by one and half of the unproven ones were real test gaps, so a share of these 554 will be too. The largest groups are `vro` (variable replaced by another of the same width: 243 survivors, 36 equivalent),
+`delete-nba` (70), `opd-1s` (63), `stuck-at-1` (39), literal changes (about 100). Where the survivors are: 467 in `pw_core.v`, mostly in the serial unit, the CRC unit and the host command decoder, the same places as the earlier gaps.
+
+### What a reader should take from this
+
+- The number to quote is "89.9% of 6,316 mutants killed, 83 more proved equivalent, 554 not killed and not proven equivalent".
+- It is the first campaign that covers every mutant instead of a sample, so it has no sampling error, but it is the score of *these* 42 operators.
+- The stages were added one after another as survivors were looked at, so the later stages are adapted to the survivors (the earlier campaigns showed the same effect: 83% unadapted, 92 to 93% after tests were added). It is not a fresh unadapted score; the third campaign's 50 of 60 is.
+- The mutants were run on the RTL, and with a few exceptions with the fast simulator, which agrees with the cocotb simulation on every recorded run (`tools/gl_fast/`).
+- `src/pw_mem.v` has two implementations (latch array and behavioural); the 59 mutants of the `PW_BEHAV` branch are in code the real chip does not contain, and are left out of the score above.
+
 ## What this does not show
 
 Mutation testing measures the tests against small edits of the RTL, not against every possible bug, and it ran
