@@ -127,8 +127,8 @@ jobs:
 
       - name: Every recorded firmware run on the netlist against the Python model, at every clock
         run: |
-          mkdir -p gl/txt && tar xJf test/traces/run_traces.tar.xz -C gl/txt
-          ls gl/txt/*.txt | xargs -P 4 -n 6 gl/vl/gl/replay | tee replay.txt
+          mkdir -p gl/txt gl/apptr && tar xJf test/traces/run_traces.tar.xz -C gl/txt && tar xJf test/traces/app_traces.tar.xz -C gl/apptr
+          ls gl/txt/*.txt gl/apptr/*.txt | xargs -P 4 -n 6 gl/vl/gl/replay | tee replay.txt
           grep -c agrees replay.txt
           ! grep -q DIFFERS replay.txt
           { echo '### Recorded runs on the netlist'; grep TOTAL replay.txt | awk '{s+=$2} END {print s " clocks"}'; } >> "$GITHUB_STEP_SUMMARY"

@@ -141,8 +141,8 @@ jobs:
 
       - name: Every recorded firmware run against the Python model, at every clock
         run: |
-          mkdir -p gl/txt && tar xJf test/traces/run_traces.tar.xz -C gl/txt
-          ls gl/txt/*.txt | xargs -P 3 -n 12 gl/vl/rtl/replay | tee replay.txt
+          mkdir -p gl/txt gl/apptr && tar xJf test/traces/run_traces.tar.xz -C gl/txt && tar xJf test/traces/app_traces.tar.xz -C gl/apptr
+          ls gl/txt/*.txt gl/apptr/*.txt | xargs -P 3 -n 12 gl/vl/rtl/replay | tee replay.txt
           grep -c agrees replay.txt
           ! grep -q DIFFERS replay.txt
 
