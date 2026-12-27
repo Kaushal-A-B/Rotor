@@ -1,6 +1,4 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=3: shard 16 of 20 of the first run (52010003762) was lost twice to a runner shutdown (52016036054); its 359 mutants (numbers 16 modulo 20) are run
-# again as 5 shards of about 72 (numbers 16, 36, 56, 76, 96 modulo 100).
-PHASE=3
-MUT_SHARDS=100
-MUT_ONLY=16,36,56,76,96
+# PHASE=4: the 1,064 mutants that the first run (52010003762) and its deep phase (52017447715) did not kill, against the full cocotb test suite of the repository.
+PHASE=4
+CC_SHARDS=120
