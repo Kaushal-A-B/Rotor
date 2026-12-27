@@ -50,6 +50,14 @@ config register and a temperature that moves, and a PS/2 keyboard that sends sca
 | Strength of the tests | mutation testing of every RTL mutant (7,190, 42 operators): **5,679 of 6,316 mutants of the chip's code killed (89.9%)**; 83 of the 637 survivors proved equivalent, 554 not killed and not proven equivalent; the earlier unadapted sample was 50 of 60 | `docs/mutation.md` |
 | Not done | no FPGA run, no real device on the pins (only recordings of real devices), no tapeout result | limits below |
 
+**What the newest evidence does not show** (each is stated again where it is described):
+
+- The mutation survivors are not all explained: 83 are proved equivalent, 554 are neither killed nor proved equivalent (many will be unreachable states, some are test gaps; I did not read them one by one).
+- 65.9% of the stuck-at faults of the netlist change a pin in the recorded runs. Undetected faults are not shown to be redundant, and the receiver data, receiver setup and CRC polynomial registers are the weakest groups.
+- The delay-annotated simulation covers five protocols at the 15 ns clock and the same trace at shorter periods; the margin of the layout is the static timing analysis (thin in the slowest corner), not this simulation. Icarus checks no setup or hold time.
+- The held-out round was done by language models of the same family that helped build the project, from a manual the authors wrote. Nobody outside the project has programmed the chip ([outsider-kit.md](outsider-kit.md)).
+- The device emulation replays recorded hosts at a rescaled time and does not model the internal write cycle of an EEPROM.
+
 ## What is new and what is not
 
 None of the individual ideas is new, and we want to say so plainly.
