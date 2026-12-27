@@ -1,5 +1,6 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=2: the 1,927 mutants of the first run (52010003762) that stages 1 and 2 did not kill, against 8 random-program runs of 4,000,000 clocks and 16
-# firmware runs of 3,000,000 clocks, stimulus generator 2 (shard 16 of that run was lost to a runner shutdown and is run again in phase 3).
-PHASE=2
-DEEP_SHARDS=20
+# PHASE=3: shard 16 of 20 of the first run (52010003762) was lost twice to a runner shutdown (52016036054); its 359 mutants (numbers 16 modulo 20) are run
+# again as 5 shards of about 72 (numbers 16, 36, 56, 76, 96 modulo 100).
+PHASE=3
+MUT_SHARDS=100
+MUT_ONLY=16,36,56,76,96
