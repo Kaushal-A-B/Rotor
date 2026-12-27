@@ -1,5 +1,6 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=6: the 680 mutants that survived everything so far (campaign/equiv_ids.txt): is each one the same circuit as the original? (tools/mut_equiv.py, a register-cut SAT proof per mutant)
-PHASE=6
-EQ_SHARDS=40
-EQ_IDS=campaign/equiv_ids.txt
+# PHASE=2: the 67 mutants that were evaluated only at the strength of the first stages (the pieces of the lost shard 16 and the shard 36 of phase 3) and survived:
+# the deep random stimulus. The ones left go to phase 4 (full cocotb suite).
+PHASE=2
+DEEP_SHARDS=34
+DEEP_IDS=campaign/tail_ids.txt
