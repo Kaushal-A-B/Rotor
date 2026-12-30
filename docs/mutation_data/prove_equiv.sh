@@ -12,6 +12,8 @@
 # No `-ignore_gold_x` on the miter: with Yosys 0.33 and plain `sat` it makes the comparison skip every bit where the original's value is 0
 # (an undefined bit is modelled as 0), which proved a mutant that clears a flag instead of setting it 'equivalent'. The undefined constants
 # the flow leaves in dead branches (a `x` input of a mux whose select is never that branch) are the same in both designs.
+# With CANON=1 both designs first get the counter block of pw_core.v replaced by one counter (tools/canon_counters.py), which makes the swaps of one thread-number
+# copy for another equivalent; only for mutants outside that block.
 # Prints: EQUIVALENT, or NOT-PROVEN (a model is in WORKDIR/prove.log).
 set -euo pipefail
 MUT=$(realpath "$1"); W=$(realpath -m "${2:?workdir}"); mkdir -p "$W"
@@ -19,6 +21,8 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 YOSYS=${YOSYS:-yosys}
 flow() {   # flow SRC_DIR OUT.json
   local d; d=$(mktemp -d); cp "$1"/*.v "$d/"
+  # CANON=1: the thread counters of pw_core.v as one counter (tools/canon_counters.py; docs/mutation_data/prove_counters.sh proves that this is the same circuit)
+  [ -z "${CANON:-}" ] || python3 "$ROOT/tools/canon_counters.py" "$d/pw_core.v"
   ( cd "$d"; cat > f.ys <<'YS'
 read_verilog -sv sram_bb.v
 read_verilog -sv project.v pw_core.v pw_host.v pw_mem.v

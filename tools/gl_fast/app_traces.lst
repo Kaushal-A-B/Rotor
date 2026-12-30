@@ -56,3 +56,14 @@ gl/apptr/usb_rx.txt
 gl/apptr/usb_tx.txt
 gl/apptr/wiegand_tx.txt
 gl/apptr/ws2812.txt
+gl/apptr/receiver_echo_can.txt
+gl/apptr/receiver_echo_differential_stuff5.txt
+gl/apptr/receiver_echo_differential.txt
+gl/apptr/receiver_echo_hdlc_stuff5.txt
+gl/apptr/receiver_echo_nrzi_idle_low.txt
+gl/apptr/receiver_echo_nrzi.txt
+gl/apptr/receiver_echo_plain_idle_low.txt
+gl/apptr/receiver_echo_plain_stuff5.txt
+gl/apptr/receiver_echo_plain.txt
+gl/apptr/receiver_echo_usb_stuff6.txt
+gl/apptr/state_after_reset.txt

@@ -1,5 +1,18 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=4: the 40 mutants of campaign/tail_ids.txt that the deep phase (run 52120263124) did not kill, against the full cocotb test suite of the repository.
-PHASE=4
-CC_SHARDS=20
-CC_IDS=campaign/tail_cc.txt
+# PHASE=3,5,6, side by side:
+#  3  the mutants that no stage has killed or proved equivalent (campaign/np_ids.txt, 556) against the 11 new recorded runs of test/test_probe.py (stage 1 only)
+#  5  the 21,072 stuck-at faults that nothing has detected (campaign/fault_survivors2.txt; the 2,071 that equal the fault-free circuit are left out) against the same 11 runs
+#  6  the same 556 mutants again, as a register-cut SAT proof with the thread counters taken as one counter (tools/canon_counters.py, --canon)
+PHASE=3,5,6
+MUT_SHARDS=20
+MUT_IDS=campaign/np_ids.txt
+MUT_STAGE1=tools/gl_fast/probe_traces.lst
+MUT_EXTRA="--seeds 0 --fwtraces"
+MUT_JOBS=4
+FDEEP_CHUNKS=20
+FDEEP_PER=1100
+FDEEP_IDS=campaign/fault_survivors2.txt
+FAULT_TRACES=tools/gl_fast/probe_traces.lst
+EQ_SHARDS=20
+EQ_IDS=campaign/np_ids.txt
+EQ_OPTS=--canon

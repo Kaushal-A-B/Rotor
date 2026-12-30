@@ -33,6 +33,7 @@ import test_apps as t_apps  # noqa: E402
 import test_buses as t_buses  # noqa: E402
 import test_replay as t_replay  # noqa: E402
 import test_devices as t_devices  # noqa: E402
+import test_probe as t_probe  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GL = os.environ.get("GATES") == "yes"
@@ -100,7 +101,7 @@ def recording():
             super().__init__(dut)
             made.append(self)
 
-    mods = [t_basic, t_serial, t_proto, t_mem, t_apps, t_buses, t_replay, t_devices]
+    mods = [t_basic, t_serial, t_proto, t_mem, t_apps, t_buses, t_replay, t_devices, t_probe]
     saved = [(m, m.Pw) for m in mods]
     for m in mods:
         m.Pw = Made
@@ -411,7 +412,8 @@ EXTRA_TESTS = [
     ("memory_all_pages", t_mem.test_host_writes_all_pages),
     ("memory_host_while_streaming", t_mem.test_host_access_while_threads_stream),
     ("memory_program_write_while_running", t_mem.test_program_write_while_another_thread_runs),
-]
+    ("state_after_reset", t_probe.test_state_after_reset_is_sent_out_of_every_thread),
+] + [("receiver_echo_" + c[0], getattr(t_probe, "test_receiver_echo_" + c[0])) for c in t_probe.rx_cases()]
 
 for _name, _t in EXTRA_TESTS:
     globals()["test_match_" + _name] = _make(_name, _t)

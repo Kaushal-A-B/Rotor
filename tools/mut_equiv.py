@@ -57,10 +57,16 @@ def main():
     ap.add_argument("--work", default="/tmp/mut_equiv")
     ap.add_argument("--out")
     ap.add_argument("--control", action="store_true")
+    ap.add_argument("--canon", action="store_true", help="with the thread counters of pw_core.v taken as one counter (tools/canon_counters.py); mutants inside the counter block are not proved this way")
     ap.add_argument("--shard", help="I/N: only the ids at positions I modulo N of the list")
     a = ap.parse_args()
     os.chdir(ROOT)
     muts = mf.enumerate_mutants()
+    blk = None
+    if a.canon:
+        os.environ["CANON"] = "1"
+        import canon_counters as cc
+        blk = cc.block(open(os.path.join(ROOT, "src/pw_core.v")).read().split("\n"))   # 0-based lines of the counter block
     os.makedirs(a.work, exist_ok=True)
     out = open(a.out, "a") if a.out else None
 
@@ -84,6 +90,9 @@ def main():
                 sys.exit("control failed: " + tag)
     for s in ids:
         i = int(s)
+        if blk and muts[i][0] == "src/pw_core.v" and cc.is_replaced(os.path.join(ROOT, "src/pw_core.v"), muts[i][1]):
+            emit({"id": i, "file": muts[i][0], "line": muts[i][1], "op": muts[i][5], "verdict": "NOT-PROVEN", "note": "a line of the counters that the canonical form replaces"})
+            continue
         v, last = prove(a.work, str(i), muts[i])
         rec = {"id": i, "file": muts[i][0], "line": muts[i][1], "op": muts[i][5], "verdict": v}
         if v != "EQUIVALENT":

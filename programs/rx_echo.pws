@@ -1,0 +1,61 @@
+; Receive and echo. The serial unit's receiver decodes a line (plain, NRZI, bit stuffing removed, CAN stuffing, a differential pair with end of packet)
+; and the transmitter sends every word back, encoded the same way.
+;
+; The host configures it with four mailbox words, in this order:
+;   RXCFG, TXCFG, SCFG, TCFG        (docs/isa.md: serial unit; TCFG decides which edge of the input pin starts the bit clock)
+; For every received word (a full 16-bit word, the last part of a packet that ended with both pins low, or a stuffing or overrun error)
+; the firmware sends the word to the host (MBXO) and queues all 16 bits of it in the transmitter. After the end of a packet it arms
+; the receiver again. The input is P0 (and P1 as the second pin of a differential pair); the echo goes out of the pin TXCFG names.
+; Defs: STEP_LO, STEP_HI (the bit clock; the receiver samples in the middle of a bit after a start edge)
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        li   r0, 0x8000
+        csrw r0, INIT
+w0:     csrr r0, MBXS
+        tbit r0, 0
+        bf   w0
+        csrr r1, MBXI           ; RXCFG
+w1:     csrr r0, MBXS
+        tbit r0, 0
+        bf   w1
+        csrr r2, MBXI           ; TXCFG
+w2:     csrr r0, MBXS
+        tbit r0, 0
+        bf   w2
+        csrr r3, MBXI           ; SCFG
+w3:     csrr r0, MBXS
+        tbit r0, 0
+        bf   w3
+        csrr r7, MBXI           ; TCFG
+        csrw r3, SCFG
+        csrw r2, TXCFG
+        csrw r7, TCFG
+        csrw r1, RXCFG
+loop:
+        csrr r4, SUS
+        tbit r4, 2
+        bt   got
+        tbit r4, 3
+        bt   got
+        tbit r4, 4
+        bt   got
+        jmp  loop
+got:
+        csrr r5, RXD
+        csrw r5, MBXO           ; the word
+slot:
+        csrr r6, SUS
+        tbit r6, 1
+        bt   slot
+        csrw r5, TXD            ; the echo: all 16 bits, re-encoded
+        ldi  r6, 16
+        csrw r6, TXN
+        csrw r4, SUS            ; clear the flags that were set
+        andi r4, 0xFF
+        tbit r4, 3
+        bf   again
+        csrw r1, RXCFG          ; end of packet: arm the receiver again
+again:
+        jmp  loop

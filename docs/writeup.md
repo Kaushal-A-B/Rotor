@@ -475,8 +475,21 @@ margin is thin. It is a pass of the flow, not a comfortable one.
 
 ## Use of AI tools
 
-TODO: the competition rules ask for a description of how AI tools were used.
-Write it here before submitting.
+**Tool.** Claude Code (Anthropic's coding agent, Claude models), run on my own machine in my repository, from 5 December 2026 (the first commit) to the submission.
+
+**What the AI did.** Most of the implementation work. I gave it the goals and constraints, and it did the following:
+
+- wrote and revised the Verilog for the processor, serial unit, CRC unit and SPI link;
+- wrote the assembler and the 38 firmware programs;
+- wrote the Python reference model, the cocotb tests and the formal proofs (the timing proofs and the instruction-set proof);
+- wrote the replay, mutation, fault and delay-simulation tools, and the CI workflows;
+- drafted most of the documentation, including this write-up.
+
+**What I did.** I am the only author of the project. I chose to enter, set the goal (a design that beats the other entries on evidence, not only on features), and directed the work through a conversation with the AI, one request at a time. I decided which rival entries to compare against, which evidence to build (the gate-level replay volume, the mutation and fault campaigns, the delay-annotated simulation, the real-device recordings), and which downloads and external services the AI could use. I own the GitHub repository and account and the submission, and I decided what is published. I set the rules the AI worked under: no result is claimed without a run that shows it, weaknesses are reported in this write-up and not hidden, and the AI is not to copy other entries' code (it read only their public READMEs and CI status). I read the results the AI reported and had it correct the ones that were wrong (for example a stale timing-slack figure and a mutation count that was first reported wrongly).
+
+**How the AI's output was checked.** I did not rely on the AI's statements. The claims in this write-up come from runs that CI repeats on every commit: the Verilator and Icarus replays, the formal proofs, the mutation and fault campaigns, and the static timing analysis. Where those runs show a weakness, the write-up reports it ("What the newest evidence does not show").
+
+**Known limits of the AI's involvement.** The same AI wrote the design, the reference model and the tests, so their mistakes could be correlated. To reduce that, I added checks it did not write: the sigrok protocol decoders, recordings of real devices, and held-out firmware written by separate AI sessions from the spec alone. Those sessions are the same model family, not independent people. No outside person has done the held-out test yet.
 
 ## Reproduce
 

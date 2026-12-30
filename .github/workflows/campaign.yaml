@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       phase: ${{ steps.p.outputs.phase }}
+      phases: ${{ steps.p.outputs.phases }}
       mut: ${{ steps.p.outputs.mut }}
       fault: ${{ steps.p.outputs.fault }}
       deep: ${{ steps.p.outputs.deep }}
@@ -25,6 +26,8 @@ jobs:
         run: |
           grep -v '^#' campaign/run.txt > run.env; . ./run.env
           echo "phase=${PHASE:-1}" >> "$GITHUB_OUTPUT"
+          # PHASE may list several phases ("3,5,6"): they run side by side
+          echo "phases=,${PHASE:-1}," >> "$GITHUB_OUTPUT"
           for k in "mut ${MUT_SHARDS:-1}" "fault ${FAULT_CHUNKS:-1}" "deep ${DEEP_SHARDS:-1}" "fdeep ${FDEEP_CHUNKS:-1}" "cc ${CC_SHARDS:-1}" "eq ${EQ_SHARDS:-1}"; do
             set -- $k
             echo "$1=$(python3 -c "print(list(range($2)))")" >> "$GITHUB_OUTPUT"
@@ -34,7 +37,7 @@ jobs:
 
   mutation:
     needs: prepare
-    if: needs.prepare.outputs.phase == '1' || needs.prepare.outputs.phase == '3'
+    if: contains(needs.prepare.outputs.phases, ',1,') || contains(needs.prepare.outputs.phases, ',3,')
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     strategy:
@@ -51,7 +54,9 @@ jobs:
           python3 tools/mutate_fast.py --list | head -1
           LIM=""; [ -n "${MUT_LIMIT:-}" ] && LIM="--limit $MUT_LIMIT"
           IDS=""; [ -n "${MUT_IDS:-}" ] && IDS="--ids $MUT_IDS"
-          timeout 340m python3 tools/mutate_fast.py --run out/mut_${{ matrix.shard }}.jsonl --shard ${{ matrix.shard }}/$MUT_SHARDS --shuffle --seed 11 --jobs ${MUT_JOBS:-4} --work $PWD/work --gen 2 $LIM $IDS || true
+          S1=""; [ -n "${MUT_STAGE1:-}" ] && S1="--stage1 $MUT_STAGE1"
+          # MUT_EXTRA: more options of mutate_fast.py, e.g. "--seeds 0 --fwtraces" for stage 1 alone
+          timeout 340m python3 tools/mutate_fast.py --run out/mut_${{ matrix.shard }}.jsonl --shard ${{ matrix.shard }}/$MUT_SHARDS --shuffle --seed 11 --jobs ${MUT_JOBS:-4} --work $PWD/work --gen 2 $LIM $IDS $S1 ${MUT_EXTRA:-} || true
       - name: Results
         if: always()
         run: |
@@ -67,7 +72,7 @@ jobs:
   # docs/mutation_data/prove_equiv.sh; the controls inside it must come out as expected or the job fails)
   equiv:
     needs: prepare
-    if: needs.prepare.outputs.phase == '6'
+    if: contains(needs.prepare.outputs.phases, ',6,')
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     strategy:
@@ -82,7 +87,7 @@ jobs:
           grep -v '^#' campaign/run.txt > run.env; . ./run.env
           yosys -V
           mkdir -p out
-          timeout 340m python3 tools/mut_equiv.py ${EQ_IDS:-campaign/equiv_ids.txt} --control --shard ${{ matrix.shard }}/$EQ_SHARDS --out out/eq_${{ matrix.shard }}.jsonl --work $PWD/work
+          timeout 340m python3 tools/mut_equiv.py ${EQ_IDS:-campaign/equiv_ids.txt} ${EQ_OPTS:-} --control --shard ${{ matrix.shard }}/$EQ_SHARDS --out out/eq_${{ matrix.shard }}.jsonl --work $PWD/work
       - name: Results
         if: always()
         run: sed 's/^/R /' out/eq_${{ matrix.shard }}.jsonl
@@ -94,7 +99,7 @@ jobs:
 
   fault:
     needs: prepare
-    if: needs.prepare.outputs.phase == '1'
+    if: contains(needs.prepare.outputs.phases, ',1,')
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     strategy:
@@ -127,7 +132,7 @@ jobs:
   # phase 2: a deeper look at the mutants that phase 1 did not kill (campaign/survivors.txt: mutant numbers); phase 5: the same for the faults it did not detect (campaign/fault_survivors.txt: fault ids)
   deep:
     needs: prepare
-    if: needs.prepare.outputs.phase == '2'
+    if: contains(needs.prepare.outputs.phases, ',2,')
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     strategy:
@@ -149,7 +154,7 @@ jobs:
 
   fdeep:
     needs: prepare
-    if: needs.prepare.outputs.phase == '5'
+    if: contains(needs.prepare.outputs.phases, ',5,')
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     strategy:
@@ -169,7 +174,7 @@ jobs:
         run: |
           grep -v '^#' campaign/run.txt > run.env; . ./run.env
           mkdir -p gl/txt gl/apptr out && tar xJf test/traces/run_traces.tar.xz -C gl/txt && tar xJf test/traces/app_traces.tar.xz -C gl/apptr
-          FAULT_TRACES="${FAULT_TRACES:-}" timeout 340m tools/gl_fast/fault_deep_ci.sh campaign/fault_survivors.txt ${{ matrix.chunk }} $FDEEP_PER out/fdeep_${{ matrix.chunk }}.txt || true
+          FAULT_TRACES="${FAULT_TRACES:-}" timeout 340m tools/gl_fast/fault_deep_ci.sh ${FDEEP_IDS:-campaign/fault_survivors.txt} ${{ matrix.chunk }} $FDEEP_PER out/fdeep_${{ matrix.chunk }}.txt || true
       - name: Results
         if: always()
         run: sed 's/^/R /' out/fdeep_${{ matrix.chunk }}.txt
@@ -177,7 +182,7 @@ jobs:
   # phase 4: the mutants that the fast stages and phase 2 did not kill (campaign/cocotb_ids.txt), against the full cocotb suite of the repository
   cocotb:
     needs: prepare
-    if: needs.prepare.outputs.phase == '4'
+    if: contains(needs.prepare.outputs.phases, ',4,')
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     strategy:

@@ -29,6 +29,12 @@ jobs:
       - name: Mutant check
         run: formal/mutants.sh
 
+      # The thread counters of pw_core.v are always the same number (every state tried; docs/mutation.md): what lets the equivalence proofs of the mutation campaign swap one copy for another.
+      - name: Thread counters
+        run: |
+          docs/mutation_data/prove_counters.sh | tee counters.log
+          grep -q '^PROVED$' counters.log
+
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
