@@ -229,3 +229,127 @@ def make_rx_test(case):
 for _c in rx_cases():
     globals()["test_receiver_echo_" + _c[0]] = make_rx_test(_c)
 del _c
+
+
+# ------------------------------------------------- the CRC unit with four different polynomials at once
+CRC_PROBE = """
+        csrr r1, TID
+        shli r1, 6
+        csrw r1, DADDR           ; this thread's parameters: 64 words each
+        csrr r2, DATA
+        csrw r2, CRCPL
+        csrr r2, DATA
+        csrw r2, CRCPH
+        csrr r2, DATA
+        csrw r2, CRCSL
+        csrr r2, DATA
+        csrw r2, CRCSH
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        csrr r3, TID
+        shli r3, 4
+        csrw r3, TXCFG           ; plain levels, pin = thread number
+        ldi  r0, T_RUN
+        csrw r0, TCFG
+        ldi  r4, 12              ; twelve feeds
+feed:
+        csrr r2, DATA
+        csrw r2, CRCN
+        csrr r2, DATA
+        csrw r2, CRCIN
+        csrr r5, CRCSL           ; the state so far, 32 bits, out of the pin
+        call out
+        csrr r5, CRCSH
+        call out
+        djnz r4, feed
+busy:
+        csrr r0, SUS
+        tbit r0, 0
+        bt   busy
+        halt
+out:
+        csrr r0, SUS
+        tbit r0, 1
+        bt   out
+        csrw r5, TXD
+        ldi  r6, 16
+        csrw r6, TXN
+        ret
+"""
+
+POLYS = [(0xEDB88320, 0xFFFFFFFF), (0xA001, 0xFFFF), (0x14, 0x1F), (0x8408, 0x0000)]
+
+
+def crc_params(seed, t):
+    rnd = random.Random(seed * 17 + t)
+    poly, init = POLYS[t]
+    words = [poly & 0xFFFF, poly >> 16, init & 0xFFFF, init >> 16]
+    for _ in range(12):
+        words += [rnd.randint(1, 16), rnd.getrandbits(16)]
+    return words
+
+
+@cocotb.test(**skip_gl)
+async def test_crc_unit_four_polynomials_at_once(dut):
+    pw = await start(dut)
+    period = 150
+    await pw.own_pins({t: t for t in range(4)})
+    await pw.load_asm(0, CRC_PROBE, step_defs(period))
+    for t in range(4):
+        for i, w in enumerate(crc_params(3, t)):
+            await pw.ram_write(64 * t + i, w)
+        await pw.frame(0x0C, t, 0)
+    await pw.run(0b1111)
+    await pw.wait_halt(0b1111, limit=1500)
+    for t in range(4):
+        assert len(pw.edges(t)) >= 4, f"thread {t}: nothing came out of its pin"
+
+
+# ------------------------------------------------- every output pin, timed and at once, with its output enable
+PIN_PROBE = """
+        csrr r1, TID
+        shli r1, 6
+        csrw r1, DADDR
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        ldi  r0, T_RUN
+        csrw r0, TCFG
+        ldi  r4, 24
+step:
+        csrr r2, DATA
+        csrw r2, TOUT           ; the next tick
+        csrr r2, DATA
+        csrw r2, TOE
+        csrr r2, DATA
+        csrw r2, POUT           ; at once
+        csrr r2, DATA
+        csrw r2, POE
+        sync
+        csrr r5, POUT           ; what the pins of this thread read back as
+        csrr r6, POE
+        csrr r7, TOE
+        djnz r4, step
+        halt
+"""
+
+
+@cocotb.test(**skip_gl)
+async def test_all_pins_timed_and_immediate_with_output_enables(dut):
+    pw = await start(dut)
+    period = 200
+    # the sixteen pins, four to each thread: P8..P15 have an output enable, P0..P6 are outputs only
+    await pw.own_pins({p: (p // 2) % 4 for p in range(16) if p != 7})
+    await pw.load_asm(0, PIN_PROBE, step_defs(period))
+    rnd = random.Random(11)
+    for t in range(4):
+        for i in range(24 * 4):
+            await pw.ram_write(64 * t + i, rnd.getrandbits(16))
+        await pw.frame(0x0C, t, 0)
+    await pw.run(0b1111)
+    await pw.wait_halt(0b1111, limit=1500)
+    for p in (8, 9, 10, 11):
+        assert pw.edges(p - 8, "uio"), f"pin P{p} never changed"
