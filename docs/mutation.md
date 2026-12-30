@@ -157,9 +157,12 @@ through the stages below, in order, and is killed by the first that sees a diffe
 | 2. deep random stimulus | 8 random-program runs of 4M clocks and 16 firmware runs of 3M clocks, on the 1,927 survivors | 863 |
 | 3. the repository's cocotb suite | `test`, `test_memory`, `test_serial`, `test_protocols` (the five stages of `tools/mutate_cocotb_fast.py`), on the 1,064 survivors | 413 |
 | 4. 58 more recorded runs | the chip's own protocol firmware (USB, CAN, HDLC, Ethernet, Modbus, DShot, CRC, bit stuffing, memory, I2C ...), exported from `test/test_model_match.py`, on the 712 survivors that were not yet judged by them | 31 |
+| 5. probes written from the survivors (round 1, 30 December) | 13 new recorded runs from `test/test_probe.py`: the receiver in 10 modes (plain, NRZI, stuffing removed with the USB, HDLC and CAN rules, a differential pair with end of packet, errors injected) with every word echoed back by the transmitter (`programs/rx_echo.pws`), the state after reset sent out of every thread, the CRC unit with four polynomials at once, every output pin timed and immediate with its output enable | 84 of the 556 that no stage had killed or proved equivalent |
+| 6. probes, round 2 | 3 more runs (the host link with frames of 1 to 130 clocks, the transmitter's busy flag with a stuffed bit still owed in 7 stuffing modes and every tail, the CRC unit with every bit count from 1 to 16) and a test that resets the chip in the middle of a run and compares what it does afterwards with a fresh chip; the comparison of the probes with the model in the cocotb bench also looks at the registers' state at the end | 97 of the 409 left |
+| 7. probes, round 3 | a run in which every system register of every thread holds a value of its own and is read back | 21 of the 305 left |
 | the pieces that CI lost | shard 16 of the first pass and the shard 36 of stage 4 were shut down under the runner (the runner reported "received a shutdown signal", three times, after about 6 minutes); their mutants were run again in small pieces or one by one here, each with the same stages | 169 + 28 + 27 deep + 12 cocotb |
 
-**Result: 5,679 of 6,316 mutants of code that is in the chip killed (89.9%); 637 survive.** 815 mutants do not build and are not counted, and 59 more are in the `PW_BEHAV` branch of `src/pw_mem.v`, the behavioural memory that only the formal flow uses and that no simulation here builds: they cannot be killed and are not counted either (counted anyway, the score is 5,679 of 6,375, 89.1%). `python3 docs/mutation_data/fast/merge.py` prints all of this.
+**Result: 5,880 of 6,308 mutants of code that is in the chip killed (93.2%), 144 more proved equivalent, 284 neither killed nor proved equivalent.** 823 mutants do not build and are not counted (815 do not build in Verilator, 8 more in Icarus), and 59 more are in the `PW_BEHAV` branch of `src/pw_mem.v`, the behavioural memory that only the formal flow uses and that no simulation here builds: they cannot be killed and are not counted either. `python3 docs/mutation_data/fast/merge.py` prints all of this from the stage files in `mutation_data/fast/`. (Before the probes of rounds 1 to 3, written from the survivors on 30 December, the figure was 5,679 of 6,316, 89.9%.)
 
 Why the new recorded runs matter less than the earlier stages: they were added after the fault campaign showed that the serial and CRC units were hardly observed by the blind runs
 (see [fault-campaign.md](fault-campaign.md)); of the survivors of the first three stages they killed only 31 of 712, so the survivors are not mainly a lack of firmware.
@@ -172,21 +175,27 @@ Each CI job first checks the check: the original against itself must come out `E
 
 | | Survivors | Of which |
 |---|---|---|
-| `EQUIVALENT` (a proof: the mutant is the same circuit) | **83** (and the 59 in the `PW_BEHAV` branch) | 80 in `pw_core.v`, 2 in `pw_mem.v`, 1 in `pw_host.v` |
-| `NOT-PROVEN` | **554** | 467 in `pw_core.v`, 70 in `pw_host.v`, 17 in `pw_mem.v` |
+| `EQUIVALENT` (a proof: the mutant is the same circuit) | **144** (and the 59 in the `PW_BEHAV` branch) | 81 by the register-cut proof, 63 more by the same proof with the thread counters taken as one counter (below) |
+| `NOT-PROVEN` and not killed | **284** | 54 + 54 are a different reset value of a register in `pw_core.v` or in the host link; 15 a read multiplexer of the system registers; 17 in `pw_mem.v` (tie-offs of the SRAM macro's BIST pins, the program memory above its last word); the rest (144) in the serial unit, the CRC unit and the command decoder |
 
-Excluding the proven-equivalent ones, **5,679 of 5,679 + 554 = 6,233 mutants that change the circuit or are not proven equal to it are killed (91.1%).**
+Excluding the proven-equivalent ones, **5,880 of 5,880 + 284 = 6,164 mutants that change the circuit or are not proven equal to it are killed (95.4%).**
 
-**`NOT-PROVEN` is not "a bug the tests miss".** It means that the logic differs for *some* values of the registers. Whether the program can reach those values is a separate question that this check does not answer:
-many mutants change a register that the program cannot make different, an unreachable counter value, or the reset value of a flop that is written before it is read. I did not go through the 554 by hand;
-the third campaign's survivors (section above) were read one by one and half of the unproven ones were real test gaps, so a share of these 554 will be too. The largest groups are `vro` (variable replaced by another of the same width: 243 survivors, 36 equivalent),
-`delete-nba` (70), `opd-1s` (63), `stuck-at-1` (39), literal changes (about 100). Where the survivors are: 467 in `pw_core.v`, mostly in the serial unit, the CRC unit and the host command decoder, the same places as the earlier gaps.
+**Counting the four thread-number counters as one.** `pw_core.v` keeps the number of the thread of each pipeline stage in eight 2-bit registers that count in step (so that no single net drives the whole die). A mutant that swaps one copy for another is the same circuit, but the register-cut proof treats every register as free and cannot see it.
+`tools/canon_counters.py` rewrites the counters as one counter and wires, `docs/mutation_data/prove_counters.sh` proves (all 65,536 states of the eight registers, in Icarus, in the formal CI job) that the rewritten block gives exactly the same signals every clock, and `tools/mut_equiv.py --canon` repeats the proof of the mutant against the rewritten original. It proved 63 of the 556 equivalent; the 15 mutants of the system-register multiplexer that remain are not proved equivalent (they pick another thread's register for one register) and have not been killed.
+
+**`NOT-PROVEN` is not "a bug the tests miss".** It means that the logic differs for *some* values of the registers. Whether the program can reach those values is a separate question that this check does not answer.
+`tools/classify_survivors.py` sorts the 284 by where they are. 108 change the value a register takes in **reset** (54 in the core, 54 in the host link). The host link's synchroniser and command registers are overwritten within three clocks of reset release and
+before anything reads them, so their reset value cannot show on a pin (a sequential argument that the combinational proof does not make; I have not proved it). In the core, the reset value of a register that a program can read is
+now checked by `test_state_after_reset_is_sent_out_of_every_thread` and the hidden ones by a reset in the middle of a run (`test_a_fresh_chip_after_a_reset_in_the_middle_of_a_run_part2_dirty`: four threads leave state in every register, the chip is
+reset, and what it does afterwards must be exactly what a fresh chip does); of the 166 reset mutants that were left at that point it killed 22. 17 are in `pw_mem.v`: 14 change a tied-off BIST pin of the SRAM macro (no test of the chip can see them: the chip never enables BIST and the macro's behavioural model does not implement it), 3 change what the program memory returns for addresses above its 160 words (a program has to run into that region to see it).
+The remaining 144 are in the serial unit, the CRC unit's pipeline and the command decoder: places where I have not found a test, or where the difference may be unreachable. I did not go through them by hand;
+the third campaign's survivors (section above) were read one by one and half of the unproven ones were real test gaps, so a share of these will be too.
 
 ### What a reader should take from this
 
-- The number to quote is "89.9% of 6,316 mutants killed, 83 more proved equivalent, 554 not killed and not proven equivalent".
+- The number to quote is "93.2% of 6,308 mutants killed, 144 more proved equivalent, 284 not killed and not proven equivalent".
 - It is the first campaign that covers every mutant instead of a sample, so it has no sampling error, but it is the score of *these* 42 operators.
-- The stages were added one after another as survivors were looked at, so the later stages are adapted to the survivors (the earlier campaigns showed the same effect: 83% unadapted, 92 to 93% after tests were added). It is not a fresh unadapted score; the third campaign's 50 of 60 is.
+- The stages were added one after another as survivors were looked at, so the later stages are adapted to the survivors, and the probes of rounds 1 to 3 most of all (they were written by reading which lines survived). The earlier campaigns showed the same effect: 83% unadapted, 92 to 93% after tests were added. It is not a fresh unadapted score; the third campaign's 50 of 60 is, and the unadapted score of this campaign is the 89.9% before the probes.
 - The mutants were run on the RTL, and with a few exceptions with the fast simulator, which agrees with the cocotb simulation on every recorded run (`tools/gl_fast/`).
 - `src/pw_mem.v` has two implementations (latch array and behavioural); the 59 mutants of the `PW_BEHAV` branch are in code the real chip does not contain, and are left out of the score above.
 

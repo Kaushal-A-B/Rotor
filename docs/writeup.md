@@ -15,7 +15,7 @@ sender's clock.
 
 On top of that sits a per-thread serial unit (NRZI, bit stuffing, Manchester,
 differential pin pairs, end-of-packet detection) and a shared CRC unit, for the
-protocols that are too fast or too fiddly to bit-bang. Thirty-eight pieces of firmware
+protocols that are too fast or too fiddly to bit-bang. Thirty-nine pieces of firmware
 run on the same silicon, and every protocol decoder that sigrok has (104 of its 112; the other eight measure or filter) has a test that drives the chip's pins into it (4 of them on a patched copy of the decoder, one at the I2C layer only, some reading only part of the wire; see below):
 sigrok is an independent open-source logic-analyser toolkit (`docs/decoders.md`, `docs/sigrok_accounting.md`). Some programs drive a bus: UART (send and receive), SPI master,
 I2C master with clock stretching, USB low-speed packets (send and receive, CRC-5
@@ -480,7 +480,7 @@ margin is thin. It is a pass of the flow, not a comfortable one.
 **What the AI did.** Most of the implementation work. I gave it the goals and constraints, and it did the following:
 
 - wrote and revised the Verilog for the processor, serial unit, CRC unit and SPI link;
-- wrote the assembler and the 38 firmware programs;
+- wrote the assembler and the 39 firmware programs;
 - wrote the Python reference model, the cocotb tests and the formal proofs (the timing proofs and the instruction-set proof);
 - wrote the replay, mutation, fault and delay-simulation tools, and the CI workflows;
 - drafted most of the documentation, including this write-up.

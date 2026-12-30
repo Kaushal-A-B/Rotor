@@ -88,7 +88,7 @@ what carries USB low-speed (1.5 Mbit/s) and 10BASE-T frames. Details are in
 
 ### Included programs
 
-`programs/` holds thirty-eight pieces of firmware, none of them known to the hardware. The pins of forty-one
+`programs/` holds thirty-nine pieces of firmware, none of them known to the hardware. The pins of forty-one
 protocols and devices are decoded correctly by sigrok, independent open-source decoders (`docs/decoders.md`):
 
 - Buses: UART transmit and receive, an SPI master, an I2C master with clock
@@ -96,6 +96,8 @@ protocols and devices are decoded correctly by sigrok, independent open-source d
   a 10BASE-T frame transmitter with Manchester coding and the CRC-32 frame check
   sequence, a JTAG master that reads an IDCODE (71 words), a PS/2 receiver (41 words),
   a WS2812 LED strip driver (56 words).
+- Receive and echo (50 words): the serial unit's receiver in any of its modes (plain, NRZI, stuffing removed with USB, HDLC or CAN rules, a differential pair with end of packet),
+  every word reported to the host and sent back out of the transmitter encoded the same way (`programs/rx_echo.pws`, `test/test_probe.py`).
 - Industrial and hobby: Modbus RTU requests with CRC-16 and even parity (93 words),
   DShot motor commands (49 words), a 1-Wire master with the Dallas CRC-8 (103 words),
   an RC5 infrared remote (33 words), a DMX512 stage lighting controller (59 words),

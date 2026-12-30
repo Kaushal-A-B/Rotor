@@ -17,7 +17,7 @@ def load(name):
                 out.append(json.loads(l))
     return out
 
-stages = [s for s in ["first_pass", "shard16_pieces", "lost_shard_local", "deep_phase", "cocotb_suite", "new_traces_phase3", "deep_tail", "cocotb_tail", "probe_round1", "probe_round2", "probe_cocotb"]
+stages = [s for s in ["first_pass", "shard16_pieces", "lost_shard_local", "deep_phase", "cocotb_suite", "new_traces_phase3", "deep_tail", "cocotb_tail", "probe_round1", "probe_round2", "probe_cocotb", "probe_round3", "probe_cocotb3"]
           if os.path.exists(os.path.join(here, s + ".jsonl.xz"))]
 rec = {}
 for st in stages:
@@ -25,7 +25,7 @@ for st in stages:
         i = r["id"]
         cur = rec.setdefault(i, {"id": i, "op": r["op"], "file": r["file"], "line": r["line"], "status": "survived", "by": None, "tested": []})
         cur["tested"].append(st)
-        if st in ("first_pass", "shard16_pieces", "lost_shard_local", "probe_cocotb") and r["status"] == "invalid":
+        if st in ("first_pass", "shard16_pieces", "lost_shard_local", "probe_cocotb", "probe_cocotb3") and r["status"] == "invalid":
             cur["status"] = "invalid"
         elif r["status"] == "killed" and cur["status"] != "invalid":
             cur["status"], cur["by"] = "killed", st

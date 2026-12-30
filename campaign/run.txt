@@ -1,13 +1,8 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=3,4, side by side, on the 305 mutants that survived the rounds before (campaign/np3_ids.txt), after the last probe (every system register of every thread with its own value):
-#  3  against the 16 recorded runs of test/test_probe.py (stage 1 only)
-#  4  against the tests of test/test_probe.py only (CC_STAGES=probe in tools/mutate.py)
-PHASE=3,4
-MUT_SHARDS=20
-MUT_IDS=campaign/np3_ids.txt
-MUT_STAGE1=tools/gl_fast/probe_traces.lst
-MUT_EXTRA="--seeds 0 --fwtraces"
-MUT_JOBS=4
-CC_SHARDS=20
-CC_IDS=campaign/np3_ids.txt
-CC_STAGES=probe
+# PHASE=5: the stuck-at faults that nothing has detected yet (campaign/fault_survivors3.txt: the 21,072 that survived the first two stages, less the 7,533 that the 13 runs of
+# the first round of probes detected; three of that round's chunks did not finish and their faults are in the list) against the 16 recorded runs of test/test_probe.py
+PHASE=5
+FDEEP_CHUNKS=46
+FDEEP_PER=300
+FDEEP_IDS=campaign/fault_survivors3.txt
+FAULT_TRACES=tools/gl_fast/probe_traces.lst
