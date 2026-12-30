@@ -417,6 +417,7 @@ EXTRA_TESTS = [
     ("pins_timed_and_immediate", t_probe.test_all_pins_timed_and_immediate_with_output_enables),
     ("host_link_frame_lengths", t_probe.test_host_link_ignores_frames_of_other_lengths),
     ("busy_with_stuffed_bit_owed", t_probe.test_busy_ends_after_the_owed_stuffed_bit_in_every_mode),
+    ("csr_values_per_thread", t_probe.test_every_system_register_keeps_a_value_of_its_own_per_thread),
 ] + [("receiver_echo_" + c[0], getattr(t_probe, "test_receiver_echo_" + c[0])) for c in t_probe.rx_cases()]
 
 for _name, _t in EXTRA_TESTS:

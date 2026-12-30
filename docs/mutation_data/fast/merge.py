@@ -17,14 +17,15 @@ def load(name):
                 out.append(json.loads(l))
     return out
 
-stages = ["first_pass", "shard16_pieces", "lost_shard_local", "deep_phase", "cocotb_suite", "new_traces_phase3", "deep_tail"] + (["cocotb_tail"] if os.path.exists(os.path.join(here, "cocotb_tail.jsonl.xz")) else [])
+stages = [s for s in ["first_pass", "shard16_pieces", "lost_shard_local", "deep_phase", "cocotb_suite", "new_traces_phase3", "deep_tail", "cocotb_tail", "probe_round1", "probe_round2", "probe_cocotb"]
+          if os.path.exists(os.path.join(here, s + ".jsonl.xz"))]
 rec = {}
 for st in stages:
     for r in load(st):
         i = r["id"]
         cur = rec.setdefault(i, {"id": i, "op": r["op"], "file": r["file"], "line": r["line"], "status": "survived", "by": None, "tested": []})
         cur["tested"].append(st)
-        if st in ("first_pass", "shard16_pieces", "lost_shard_local") and r["status"] == "invalid":
+        if st in ("first_pass", "shard16_pieces", "lost_shard_local", "probe_cocotb") and r["status"] == "invalid":
             cur["status"] = "invalid"
         elif r["status"] == "killed" and cur["status"] != "invalid":
             cur["status"], cur["by"] = "killed", st
@@ -33,10 +34,11 @@ valid = c["killed"] + c["survived"]
 print("mutants %d; invalid (do not build) %d; valid %d; killed %d (%.1f%%); survivors %d" % (len(rec), c["invalid"], valid, c["killed"], 100.0 * c["killed"] / valid, c["survived"]))
 print("killed by stage:", dict(collections.Counter(r["by"] for r in rec.values() if r["status"] == "killed")))
 eq = {}
-for fn in sys.argv[1:]:
-    for l in open(fn):
+files = sys.argv[1:] or ([os.path.join(here, "equiv.jsonl.xz")] if os.path.exists(os.path.join(here, "equiv.jsonl.xz")) else [])
+for fn in files:
+    for l in (lzma.open(fn, "rt") if fn.endswith(".xz") else open(fn)):
         r = json.loads(l)
-        if "id" in r:
+        if "id" in r and (r["verdict"] == "EQUIVALENT" or r["id"] not in eq):
             eq[r["id"]] = r["verdict"]
 # lines 23-29 and 77-83 of src/pw_mem.v are the PW_BEHAV branch (formal flow only): not part of the chip, no build here defines PW_BEHAV
 dead = [r for r in rec.values() if r["file"] == "src/pw_mem.v" and (23 <= r["line"] <= 29 or 77 <= r["line"] <= 83)]

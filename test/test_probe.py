@@ -717,3 +717,91 @@ async def test_busy_ends_after_the_owed_stuffed_bit_in_every_mode(dut):
         await pw.wait_halt(0b0001, limit=200)
         await pw.frame(0x03, 0, 0)
         await ClockCycles(dut.clk, 40)
+
+
+# ------------------------------------------------- every system register of every thread holds its own value (a read multiplexer that picks the wrong thread shows)
+INIT_CSRS = [0, 1, 2, 3, 7, 11, 12, 13, 14, 15, 17, 18, 21, 22, 23, 24, 25, 27]
+READ_CSRS = [c for c in range(29) if c != 6]            # all but MBXI (reading consumes the mailbox) and the data window
+
+
+def state_probe_source():
+    lines = ["""
+        csrr r1, TID
+        shli r1, 5
+        li   r2, 256 - 128      ; the parameters are at 128 + 32 * thread (the data pointer is 8 bits: 128 + 96 + 20 fits)
+        add  r1, r2
+        csrw r1, DADDR"""]
+    for c in INIT_CSRS:
+        lines.append("        csrr r3, DATA\n        csrw r3, %d" % c)
+    lines.append("        csrr r1, TID\n        shli r1, 5\n        csrw r1, DADDR           ; this thread's area for the readings: 32 words each")
+    for c in READ_CSRS:
+        lines.append("        csrr r3, %d\n        csrw r3, DATA" % c)
+    lines.append("""
+        ldi  r0, 0
+        csrw r0, POUT
+        csrw r0, POE
+        csrw r0, TOUT
+        csrw r0, TOE
+        csrw r0, SCFG
+        csrw r0, RXCFG
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        csrr r1, TID
+        shli r1, 4
+        csrw r1, TXCFG          ; plain levels, pin = thread number
+        ldi  r0, T_RUN
+        csrw r0, TCFG
+        csrr r1, TID
+        shli r1, 5
+        csrw r1, DADDR
+        ldi  r4, %d
+send:
+        csrr r0, SUS
+        tbit r0, 1
+        bt   send
+        csrr r5, DATA
+        csrw r5, TXD
+        ldi  r6, 16
+        csrw r6, TXN
+        djnz r4, send
+busy:
+        csrr r0, SUS
+        tbit r0, 0
+        bt   busy
+        halt""" % len(READ_CSRS))
+    return "\n".join(lines)
+
+
+@cocotb.test(**skip_gl)
+async def test_every_system_register_keeps_a_value_of_its_own_per_thread(dut):
+    pw = await start(dut)
+    period = 40
+    src = state_probe_source()
+    rnd = random.Random(21)
+    await pw.own_pins({t: t for t in range(4)})
+    for t in range(4):
+        for i, c in enumerate(INIT_CSRS):
+            v = rnd.getrandbits(16)
+            if c == 1:
+                v &= 0xFF
+            if c == 3:
+                v &= 0x3F                       # the clock does not run
+            if c == 18:
+                v &= ~1                         # the receiver is not enabled
+            if c == 25:
+                v = rnd.randint(1, 16)
+            if c == 27:
+                v &= 0xF
+            if c == 7:
+                v |= 1
+            await pw.ram_write(128 + 32 * t + i, v)
+    await pw.load_asm(0, src, step_defs(period))
+    for t in range(4):
+        await pw.frame(0x0C, t, 0)
+    await pw.run(0b1111)
+    await pw.wait_halt(0b1111, limit=800)
+    await ClockCycles(dut.clk, 30 * 16 * period)
+    for t in range(4):
+        assert len(pw.edges(t)) >= 4, f"thread {t}: nothing came out of its pin"

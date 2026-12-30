@@ -73,3 +73,4 @@ gl/apptr/crc_four_polynomials.txt
 gl/apptr/pins_timed_and_immediate.txt
 gl/apptr/busy_with_stuffed_bit_owed.txt
 gl/apptr/host_link_frame_lengths.txt
+gl/apptr/csr_values_per_thread.txt

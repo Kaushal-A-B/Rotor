@@ -1,13 +1,13 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=3,4, side by side, on the 409 mutants that neither the first round of probes (run 52758470221) killed nor the proofs with the thread counters as one counter showed equivalent (campaign/np2_ids.txt):
-#  3  against the 15 recorded runs of test/test_probe.py (stage 1 only)
-#  4  against the tests of test/test_probe.py only (the reset in the middle of a run, and the model comparison of the probes with the registers' state at the end; CC_STAGES=probe in tools/mutate.py)
+# PHASE=3,4, side by side, on the 305 mutants that survived the rounds before (campaign/np3_ids.txt), after the last probe (every system register of every thread with its own value):
+#  3  against the 16 recorded runs of test/test_probe.py (stage 1 only)
+#  4  against the tests of test/test_probe.py only (CC_STAGES=probe in tools/mutate.py)
 PHASE=3,4
 MUT_SHARDS=20
-MUT_IDS=campaign/np2_ids.txt
+MUT_IDS=campaign/np3_ids.txt
 MUT_STAGE1=tools/gl_fast/probe_traces.lst
 MUT_EXTRA="--seeds 0 --fwtraces"
 MUT_JOBS=4
 CC_SHARDS=20
-CC_IDS=campaign/np2_ids.txt
+CC_IDS=campaign/np3_ids.txt
 CC_STAGES=probe
