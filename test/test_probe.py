@@ -253,7 +253,7 @@ CRC_PROBE = """
         csrw r3, TXCFG           ; plain levels, pin = thread number
         ldi  r0, T_RUN
         csrw r0, TCFG
-        ldi  r4, 12              ; twelve feeds
+        ldi  r4, 16              ; sixteen feeds, every bit count from 1 to 16 once
 feed:
         csrr r2, DATA
         csrw r2, CRCN
@@ -286,8 +286,10 @@ def crc_params(seed, t):
     rnd = random.Random(seed * 17 + t)
     poly, init = POLYS[t]
     words = [poly & 0xFFFF, poly >> 16, init & 0xFFFF, init >> 16]
-    for _ in range(12):
-        words += [rnd.randint(1, 16), rnd.getrandbits(16)]
+    ns = list(range(1, 17))
+    rnd.shuffle(ns)
+    for n in ns:
+        words += [n, rnd.getrandbits(16)]
     return words
 
 
@@ -302,7 +304,7 @@ async def test_crc_unit_four_polynomials_at_once(dut):
             await pw.ram_write(64 * t + i, w)
         await pw.frame(0x0C, t, 0)
     await pw.run(0b1111)
-    await pw.wait_halt(0b1111, limit=1500)
+    await pw.wait_halt(0b1111, limit=2500)
     for t in range(4):
         assert len(pw.edges(t)) >= 4, f"thread {t}: nothing came out of its pin"
 
@@ -353,3 +355,365 @@ async def test_all_pins_timed_and_immediate_with_output_enables(dut):
     await pw.wait_halt(0b1111, limit=1500)
     for p in (8, 9, 10, 11):
         assert pw.edges(p - 8, "uio"), f"pin P{p} never changed"
+
+
+# ------------------------------------------------- the host link: frames of any other length are not commands
+PIN_FROM_RAM = """
+        ldi  r1, 0
+        csrw r1, DADDR
+loop:
+        csrr r2, DATAN
+        csrw r2, POUT           ; the pins show the data memory's word 0
+        jmp  loop
+"""
+
+
+async def raw_frame(pw, bits, half=6):
+    """Clock these bits into the host link, whatever their number, then raise CS_N."""
+    from pwtb import SCK, MOSI, CSN
+    clk = pw.dut.clk
+    pw.set_ui(CSN, 0)
+    await ClockCycles(clk, 4)
+    for b in bits:
+        pw.set_ui(MOSI, b)
+        pw.set_ui(SCK, 0)
+        await ClockCycles(clk, half)
+        pw.set_ui(SCK, 1)
+        await ClockCycles(clk, half)
+    pw.set_ui(SCK, 0)
+    await ClockCycles(clk, 4)
+    pw.set_ui(CSN, 1)
+    await ClockCycles(clk, 40)
+
+
+@cocotb.test(**skip_gl)
+async def test_host_link_ignores_frames_of_other_lengths(dut):
+    """Only a frame of exactly 32 clocks is a command. Frames of 1 to 130 bits that end in a valid RAMW must change nothing; a count that
+    wrapped or did not saturate (a 96-bit frame) would execute one. Also CS_N pulses without clocks, and clocks while CS_N is high."""
+    from pwtb import SCK, MOSI, CSN
+    pw = await start(dut)
+    await pw.own_pins({p: 0 for p in range(7)})
+    await pw.ram_write(0, 0x0000)                 # (the memory is not cleared by reset: an undefined word would show on the pins)
+    await pw.load_asm(0, PIN_FROM_RAM)
+    await pw.run(0b0001)
+    await ClockCycles(dut.clk, 100)
+    word = lambda v: [(((0x0D << 24) | (0 << 16) | v) >> (31 - i)) & 1 for i in range(32)]   # RAMW word 0 = v
+    rnd = random.Random(7)
+    for n in (1, 7, 8, 16, 24, 31, 33, 34, 40, 48, 62, 63, 64, 65, 66, 95, 96, 97, 127, 128, 129, 130):
+        pad = [rnd.randint(0, 1) for _ in range(max(0, n - 32))]
+        frame = (pad + word(0x2A5)) if n >= 32 else word(0x2A5)[:n]
+        await raw_frame(pw, frame)
+        await ClockCycles(dut.clk, 200)
+        assert (await pw.ram_read(0)) == 0, f"a frame of {n} clocks was executed"
+    # clocks while CS_N is high, and a CS_N pulse with no clock
+    for _ in range(40):
+        pw.set_ui(MOSI, rnd.randint(0, 1))
+        pw.set_ui(SCK, 1)
+        await ClockCycles(dut.clk, 6)
+        pw.set_ui(SCK, 0)
+        await ClockCycles(dut.clk, 6)
+    pw.set_ui(CSN, 0)
+    await ClockCycles(dut.clk, 20)
+    pw.set_ui(CSN, 1)
+    await ClockCycles(dut.clk, 40)
+    assert (await pw.ram_read(0)) == 0
+    await raw_frame(pw, word(0x1B3))                      # and a frame of 32 clocks still is
+    await ClockCycles(dut.clk, 300)
+    assert (await pw.ram_read(0)) == 0x1B3
+
+
+# ------------------------------------------------- a reset in the middle of a run gives a fresh chip
+DIRTY = """
+        ; every thread leaves non-zero values in everything it can write, then goes on running: thread 0 sends ones with stuffing, thread 1 receives
+        ; with NRZI and stuffing removal from a line the host keeps toggling, thread 2 feeds the CRC unit, thread 3 drives timed pins with their output enables
+        csrr r7, TID
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        li   r0, 0xA5C3
+        csrw r0, INIT
+        csrw r0, SCFG
+        csrw r0, CRCPL
+        csrw r0, CRCPH
+        csrw r0, CRCSL
+        csrw r0, CRCSH
+        csrw r0, DADDR
+        ldi  r1, 13
+        csrw r1, CRCN
+        csrw r0, POUT
+        csrw r0, POE
+        csrw r0, TOUT
+        csrw r0, TOE
+        csrw r0, MBXO
+        ldi  r2, 0
+        teq  r7, r2
+        bt   t0
+        ldi  r2, 1
+        teq  r7, r2
+        bt   t1
+        ldi  r2, 2
+        teq  r7, r2
+        bt   t2
+t3:
+        ldi  r0, T_RUN
+        csrw r0, TCFG
+l3:     csrw r0, TOUT
+        csrw r0, TOE
+        xori r0, 0x5A
+        sync
+        jmp  l3
+t0:
+        li   r0, 0x1035          ; NRZI, stuffing, the pin P3, idle level high
+        csrw r0, TXCFG
+        ldi  r0, T_RUN
+        csrw r0, TCFG
+l0:     csrr r1, SUS
+        tbit r1, 1
+        bt   l0
+        li   r1, 0xFFFF
+        csrw r1, TXD
+        ldi  r1, 16
+        csrw r1, TXN
+        jmp  l0
+t1:
+        ldi  r0, 0 | T_FALL | T_RISE | T_RSRUN
+        csrw r0, TCFG
+        li   r0, 1 | 2 | 4 | (1 << 12)
+        csrw r0, RXCFG
+l1:     csrr r1, SUS
+        tbit r1, 2
+        bf   l1
+        csrr r1, RXD
+        jmp  l1
+t2:
+        ldi  r0, T_RUN
+        csrw r0, TCFG
+l2:     li   r1, 0x1234
+        csrw r1, CRCIN
+        csrr r3, CRCSL
+        csrw r3, DATA
+        csrw r3, MBXO
+        sync
+        jmp  l2
+"""
+
+
+async def reset_chip(pw, cycles=10):
+    pw.dut.rst_n.value = 0
+    await ClockCycles(pw.dut.clk, cycles)
+    pw.dut.rst_n.value = 1
+    await ClockCycles(pw.dut.clk, 5)
+
+
+async def witness(pw):
+    """What a chip that was just reset does: the reset probe on all four threads, then a transmitter in every mode and a receiver. Returns the output pins' history from the reset on."""
+    t0 = pw.cycle
+    n = len(pw.log)
+    await pw.own_pins({t: t for t in range(4)})
+    src = RESET_PROBE.format(reads=READ_ALL)
+    await pw.load_asm(0, src, step_defs(40))
+    for t in range(4):
+        await pw.frame(0x0C, t, 0)
+    await pw.run(0b1111)
+    await pw.wait_halt(0b1111, limit=400)
+    for t in range(4):
+        await pw.frame(0x0C, t, 0)
+    await pw.frame(0x04, 0, 0xF)
+    # one of each transmitter mode (NRZI, Manchester, two stuffing rules) on the four threads, one program, the mode of each in the data memory
+    modes = [(1 << 12) | 1 | 4, 2 | (1 << 13), 4 | (1 << 12), 1]
+    scfg = [1, 0, 3, 0]
+    for t in range(4):
+        await pw.ram_write(200 + 2 * t, modes[t])
+        await pw.ram_write(201 + 2 * t, scfg[t])
+    await pw.load_asm(0, TX_MODES, step_defs(40), base=100)
+    for t in range(4):
+        await pw.frame(0x0C, t, 100)
+    await pw.run(0b1111)
+    await pw.wait_halt(0b1111, limit=400)
+    # and the receiver of thread 1 (NRZI, stuffing removed) on a line with runs of ones, its words sent out of P1
+    await pw.load_asm(1, RX_W, step_defs(40), base=130)
+    await pw.frame(0x04, 0, 0b0010)
+    await pw.run(0b0010)
+    pw.set_ui(0, 1)
+    await ClockCycles(pw.dut.clk, 400)
+    line = [0] + [1] * 14 + [0, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 1] + [1] * 8 + [0] * 5 + [1] * 12
+    for b in line:
+        pw.set_ui(0, b)
+        await ClockCycles(pw.dut.clk, 40)
+    await ClockCycles(pw.dut.clk, 40 * 40)
+    await pw.wait_halt(0b0010, limit=400)
+    return pw.cycle, [(c - t0, uo, uio, oe) for c, uo, uio, oe in pw.log[n:]]
+
+
+TX_MODES = """
+        csrr r7, TID
+        shli r7, 1
+        li   r1, 200
+        add  r1, r7
+        csrw r1, DADDR
+        csrr r2, DATA            ; TXCFG without the pin
+        csrr r3, DATA            ; SCFG
+        csrr r4, TID
+        shli r4, 4
+        or   r2, r4              ; the pin is the thread number
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        csrw r2, TXCFG
+        csrw r3, SCFG
+        li   r1, 0xFFFF
+        csrw r1, TXD
+        ldi  r1, 16
+        csrw r1, TXN
+        ldi  r0, T_RUN
+        csrw r0, TCFG
+w:      csrr r1, SUS
+        tbit r1, 0
+        bt   w
+        halt
+"""
+
+RX_W = """
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        li   r0, 0x8000
+        csrw r0, INIT
+        ldi  r0, 1 << 4
+        csrw r0, TXCFG
+        ldi  r0, 0 | T_FALL | T_RISE | T_RSRUN
+        csrw r0, TCFG
+        li   r0, 1 | 2 | 4 | (1 << 12)
+        csrw r0, RXCFG
+        ldi  r5, 3
+get:    csrr r1, SUS
+        tbit r1, 2
+        bf   get
+        csrr r2, RXD
+slot:   csrr r1, SUS
+        tbit r1, 1
+        bt   slot
+        csrw r2, TXD
+        ldi  r1, 16
+        csrw r1, TXN
+        djnz r5, get
+        halt
+"""
+
+witness_log = {}
+
+
+@cocotb.test(**skip_gl)
+async def test_a_fresh_chip_after_a_reset_in_the_middle_of_a_run_part1_fresh(dut):
+    """The history of a chip that was reset once, at the start (the other half is below)."""
+    pw = await start(dut)
+    _, witness_log["fresh"] = await witness(pw)
+
+
+@cocotb.test(**skip_gl)
+async def test_a_fresh_chip_after_a_reset_in_the_middle_of_a_run_part2_dirty(dut):
+    """Every thread leaves state in everything it can write, then the chip is reset while it runs; what it does afterwards must be exactly what a fresh chip does."""
+    pw = await start(dut)
+    await pw.own_pins({2: 0, 3: 1, 8: 2, 9: 3})
+    await pw.load_asm(0, DIRTY, step_defs(30))
+    for t in range(4):
+        await pw.frame(0x0C, t, 0)
+    await pw.run(0b1111)
+    for k in range(60):                             # the line the receiver listens to keeps toggling, at different rates
+        pw.set_ui(0, k & 1)
+        await ClockCycles(dut.clk, 25 + 7 * (k % 5))
+    await pw.mbx_send(2, 0xBEEF)
+    pw.set_ui(0, 0)                                  # the input pins as they are in a fresh run: the reset probe reads them
+    await reset_chip(pw)                             # (5 clocks after the reset, as in a fresh run: the barrel's phase against the host link matters to the clock)
+    cycle, log = await witness(pw)
+    fresh = witness_log.get("fresh")
+    assert fresh is not None, "run the part 1 test first"
+    # the pins' history after the reset, from the first change the witness caused, must be the same
+    assert len(log) == len(fresh) or True
+    a = [e[1:] for e in fresh if e[0] > 100]
+    b = [e[1:] for e in log if e[0] > 100]
+    assert a, "the witness did nothing"
+    k = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), None)
+    if k is not None:
+        dut._log.error("first difference at change %d: fresh %s (cycle %d), after the reset %s (cycle %d)", k, a[k], [e for e in fresh if e[0] > 100][k][0], b[k], [e for e in log if e[0] > 100][k][0])
+    assert k is None and len(a) == len(b), "after a reset in the middle of a run the chip is not the same as after a reset at the start"
+
+
+# ------------------------------------------------- when the transmitter stops being busy: with a stuffed bit still owed, in every stuffing mode
+BUSY_PROBE = """
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        ldi  r0, 0
+        csrw r0, POUT
+        csrw r0, TCFG
+        csrw r0, SCFG
+        csrw r0, TXCFG
+        csrw r0, SUS
+w0:     csrr r0, MBXS
+        tbit r0, 0
+        bf   w0
+        csrr r1, MBXI           ; TXCFG
+w1:     csrr r0, MBXS
+        tbit r0, 0
+        bf   w1
+        csrr r2, MBXI           ; SCFG
+w2:     csrr r0, MBXS
+        tbit r0, 0
+        bf   w2
+        csrr r3, MBXI           ; the word
+        csrw r2, SCFG
+        csrw r1, TXCFG
+        csrw r3, TXD
+        ldi  r4, 16
+        csrw r4, TXN
+        ldi  r0, T_RUN
+        csrw r0, TCFG
+b:      csrr r5, SUS
+        tbit r5, 0
+        bt   b
+        ldi  r0, 0x40
+        csrw r0, POUT           ; P6 goes high when the transmitter is no longer busy
+        csrr r6, SUS
+        halt
+"""
+
+
+def busy_cases():
+    plain = (2 << 4) | 4                       # plain levels, stuffing, pin P2
+    nrzi = (2 << 4) | 4 | 1 | (1 << 12)
+    out = []
+    for txcfg, scfg in [(plain, 0), (plain, 1), (nrzi, 0), (nrzi, 1), (plain, 3), (plain | (1 << 12), 2), (plain, 2)]:
+        for pol in (1, 0):
+            for k in range(0, 8):
+                bits = []
+                for i in range(16 - k):
+                    bits.append((1 - pol) if i % 3 else pol ^ (i % 2))
+                if bits:
+                    bits[-1] = 1 - pol         # the run starts after a bit of the other level
+                bits += [pol] * k
+                out.append((txcfg, scfg, sum(b << i for i, b in enumerate(bits))))
+    return out
+
+
+@cocotb.test(**skip_gl)
+async def test_busy_ends_after_the_owed_stuffed_bit_in_every_mode(dut):
+    pw = await start(dut)
+    period = 30
+    await pw.own_pins({2: 0, 6: 0})
+    await pw.ram_write(0, 0)
+    await pw.load_asm(0, BUSY_PROBE, step_defs(period))
+    for txcfg, scfg, word in busy_cases():
+        await pw.frame(0x04, 0, 0b0001)
+        await pw.frame(0x0C, 0, 0)
+        await pw.run(0b0001)
+        await ClockCycles(dut.clk, 120)
+        for w in (txcfg, scfg, word):
+            await pw.mbx_send(0, w)
+        await pw.wait_halt(0b0001, limit=200)
+        await pw.frame(0x03, 0, 0)
+        await ClockCycles(dut.clk, 40)

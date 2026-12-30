@@ -1,18 +1,13 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=3,5,6, side by side:
-#  3  the mutants that no stage has killed or proved equivalent (campaign/np_ids.txt, 556) against the 13 new recorded runs of test/test_probe.py (stage 1 only)
-#  5  the 21,072 stuck-at faults that nothing has detected (campaign/fault_survivors2.txt; the 2,071 that equal the fault-free circuit are left out) against the same 13 runs
-#  6  the same 556 mutants again, as a register-cut SAT proof with the thread counters taken as one counter (tools/canon_counters.py, --canon)
-PHASE=3,5,6
+# PHASE=3,4, side by side, on the 409 mutants that neither the first round of probes (run 52758470221) killed nor the proofs with the thread counters as one counter showed equivalent (campaign/np2_ids.txt):
+#  3  against the 15 recorded runs of test/test_probe.py (stage 1 only)
+#  4  against the tests of test/test_probe.py only (the reset in the middle of a run, and the model comparison of the probes with the registers' state at the end; CC_STAGES=probe in tools/mutate.py)
+PHASE=3,4
 MUT_SHARDS=20
-MUT_IDS=campaign/np_ids.txt
+MUT_IDS=campaign/np2_ids.txt
 MUT_STAGE1=tools/gl_fast/probe_traces.lst
 MUT_EXTRA="--seeds 0 --fwtraces"
 MUT_JOBS=4
-FDEEP_CHUNKS=20
-FDEEP_PER=1100
-FDEEP_IDS=campaign/fault_survivors2.txt
-FAULT_TRACES=tools/gl_fast/probe_traces.lst
-EQ_SHARDS=20
-EQ_IDS=campaign/np_ids.txt
-EQ_OPTS=--canon
+CC_SHARDS=20
+CC_IDS=campaign/np2_ids.txt
+CC_STAGES=probe

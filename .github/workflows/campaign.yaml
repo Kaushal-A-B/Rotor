@@ -202,6 +202,7 @@ jobs:
         run: |
           grep -v '^#' campaign/run.txt > run.env; . ./run.env
           mkdir -p out
+          [ -z "${CC_STAGES:-}" ] || export MUTATE_STAGES=$CC_STAGES
           timeout 340m python3 tools/mutate_cocotb_fast.py out/cc_${{ matrix.shard }}.jsonl --ids ${CC_IDS:-campaign/cocotb_ids.txt} --shard ${{ matrix.shard }}/$CC_SHARDS --jobs 3 || true
       - name: Results
         if: always()

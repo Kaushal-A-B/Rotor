@@ -152,6 +152,6 @@ The bit-clock step for a tick every N system clocks is `floor(2^24 / N)`. The sp
 
 ## External hardware
 
-A host microcontroller (the Tiny Tapeout demo board's RP2040 works) for the SPI
+A host microcontroller (the Tiny Tapeout demo board's RP2040: [`tools/rp2040/`](../tools/rp2040/README.md) loads and starts programs, written against the SDK's documentation and not yet run on a board) for the SPI
 link. Protocol pins need whatever the protocol needs: a level shifter or
 transceiver on a Pmod, and pull-up resistors on the I2C lines.

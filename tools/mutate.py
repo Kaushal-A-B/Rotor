@@ -213,7 +213,15 @@ def limit_memory():
 
 def stage_commands():
     # (modules, per-stage timeout seconds): the first failing test ends the mutant
+    if os.environ.get("MUTATE_STAGES") == "probe":
+        # only the tests of test/test_probe.py: the reset in the middle of a run, and the model comparison (pins at every clock, and the state of the registers at the end)
+        # of the probes of the state after reset, the receiver, the CRC unit, the pins, the host link and the transmitter's busy flag
+        return [
+            ("test_probe", "test_a_fresh_chip_after_a_reset_in_the_middle_of_a_run", 900),
+            ("test_model_match", "test_match_(state_after_reset|receiver_echo_|crc_four|pins_timed|host_link_frame|busy_with)", 3000),
+        ]
     return [
+        ("test_probe", "test_a_fresh_chip_after_a_reset_in_the_middle_of_a_run", 600),
         ("test", "test_host_link_and_basic_thread|test_uart_tx_exact_timing|test_spi_master|test_late_flag|test_uart_rx", 600),
         ("test_memory", "", 900),
         ("test_serial", "", 1200),
