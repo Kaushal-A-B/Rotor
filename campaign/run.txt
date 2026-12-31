@@ -1,8 +1,9 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=5: the stuck-at faults that nothing has detected yet (campaign/fault_survivors3.txt: the 21,072 that survived the first two stages, less the 7,533 that the 13 runs of
-# the first round of probes detected; three of that round's chunks did not finish and their faults are in the list) against the 16 recorded runs of test/test_probe.py
+# PHASE=5: the 8,855 stuck-at faults that nothing has detected yet and that are not the same circuit as the fault-free one (campaign/fault_survivors4.txt: the 10,952 undetected
+# after the probe rounds, less the 2,071 on tie cells at the level they hold anyway and the 26 that tools/gl_fast/fault_redundant.py proves no input and no register value can
+# expose) against the 90 recorded runs of the chip's own firmware and probes (tools/gl_fast/app_traces.lst), whose outputs now include MISO
 PHASE=5
-FDEEP_CHUNKS=46
-FDEEP_PER=300
-FDEEP_IDS=campaign/fault_survivors3.txt
-FAULT_TRACES=tools/gl_fast/probe_traces.lst
+FDEEP_CHUNKS=36
+FDEEP_PER=250
+FDEEP_IDS=campaign/fault_survivors4.txt
+FAULT_TRACES=tools/gl_fast/app_traces.lst

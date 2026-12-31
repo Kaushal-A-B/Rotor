@@ -379,12 +379,16 @@ def crc_params_wide(seed, t, feeds=30):
     return words
 
 
-def make_crc_wide(seed):
+def make_crc_wide(seed, high_first=False):
     async def run(dut):
         pw = await start(dut)
         period = 150
         await pw.own_pins({t: t for t in range(4)})
-        await pw.load_asm(0, CRC_PROBE.replace("ldi  r4, 16 ", "ldi  r4, 30 "), step_defs(period))
+        src = CRC_PROBE.replace("ldi  r4, 16 ", "ldi  r4, 30 ")
+        if high_first:          # the upper half of the polynomial and of the state are written before the lower one: the lower write keeps what the upper write left
+            for a, b in (("CRCPL", "CRCPH"), ("CRCSL", "CRCSH")):
+                src = src.replace(a, "@").replace(b, a).replace("@", b)
+        await pw.load_asm(0, src, step_defs(period))
         for t in range(4):
             for i, w in enumerate(crc_params_wide(seed, t)):
                 await pw.ram_write(64 * t + i, w)
@@ -398,9 +402,9 @@ def make_crc_wide(seed):
     return cocotb.test(**skip_gl)(run)
 
 
-CRC_WIDE_SEEDS = (1, 2)
+CRC_WIDE_SEEDS = (1, 2, 3, 4)
 for _n in CRC_WIDE_SEEDS:
-    globals()["test_crc_unit_random_polynomials_and_every_count_%d" % _n] = make_crc_wide(_n)
+    globals()["test_crc_unit_random_polynomials_and_every_count_%d" % _n] = make_crc_wide(_n, high_first=_n > 2)
 del _n
 
 
@@ -572,6 +576,315 @@ async def test_the_sram_macro_is_wired_for_normal_use(dut):
         await ClockCycles(dut.clk, 5)
         if int(sram.A_MEN.value):
             assert int(sram.A_REN.value) == 1 - int(sram.A_WEN.value)
+
+
+# ------------------------------------------------- what a write to TSTAT, SUS and RXCFG does to the flags, and the host's CLRLATE
+TSTAT_PROBE = """
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        ldi  r0, T_RUN
+        csrw r0, TCFG
+w1:     csrr r1, TSTAT          ; wait for the first tick
+        tbit r1, 0
+        bf   w1
+w2:     csrr r1, TSTAT          ; and for a second one that finds the first unconsumed: late
+        tbit r1, 1
+        bf   w2
+        csrr r2, TSTAT          ; both flags up
+        ldi  r3, MASK
+        ldh  r3, MASKH
+        csrw r3, TSTAT
+        csrr r4, TSTAT          ; what the write left
+        halt
+"""
+
+
+async def regs_of(pw, thr, n=8):
+    return [await pw.reg(thr, r) for r in range(n)]
+
+
+@cocotb.test(**skip_gl)
+async def test_a_write_to_tstat_clears_the_flags_it_names(dut):
+    pw = await start(dut)
+    period = 300
+    seen = {}
+    for mask in (0, 1, 2, 3, 0xFFFC, 0x4, 0x8000, 0xFFFF):
+        await pw.frame(0x03, 0, 0)
+        await pw.frame(0x04, 0, 0xF)
+        await pw.load_asm(0, TSTAT_PROBE.replace("MASKH", str(mask >> 8)).replace("MASK", str(mask & 0xFF)), step_defs(period))
+        await pw.run(0b0001)
+        await pw.wait_halt(0b0001, limit=800)
+        r = await regs_of(pw, 0)
+        seen[mask] = (r[2] & 3, r[4] & 3)
+        assert r[2] & 3 == 3, f"mask {mask:#x}: both flags should be up before the write, got {r[2]:#x}"
+    assert seen[3][1] == 0 and seen[1][1] == 2 and seen[2][1] == 1 and seen[0][1] == 3 and seen[0xFFFC][1] == 3, seen
+
+
+SUS_PROBE = """
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        li   r0, 0x8000
+        csrw r0, INIT
+        li   r0, {tcfg}
+        csrw r0, TCFG
+        li   r1, {rxcfg}
+        csrw r1, RXCFG
+        ldi  r6, 0
+wait:   csrr r5, SUS
+        addi r6, 1
+        teqi r6, 250
+        bt   done
+        andi r5, {waitmask}
+        tz   r5
+        bt   wait
+done:   csrr r2, SUS            ; the flags the receiver set
+        li   r3, {write}
+        csrw r3, {csr}          ; the write under test
+        csrr r4, SUS
+        halt
+"""
+
+
+async def drive_line(pw, bits, period, idle=1, second_idle=1):
+    for b in bits:
+        a, c = b if isinstance(b, tuple) else (b, second_idle)
+        pw.set_ui(0, a)
+        pw.set_ui(1, c)
+        await ClockCycles(pw.dut.clk, period)
+    pw.set_ui(0, idle)
+    pw.set_ui(1, second_idle)
+
+
+@cocotb.test(**skip_gl)
+async def test_a_write_to_sus_or_rxcfg_clears_receiver_flags(dut):
+    pw = await start(dut)
+    period = 120
+    fall = 0x20 | 0x80
+    en, hi = 1, 1 << 12
+    rnd = random.Random(8)
+    word = [0] + [rnd.randint(0, 1) for _ in range(15)]
+    scenarios = {
+        "full": (en | hi, 4, word),                                            # one word: rx_full
+        "err": (en | hi, 16, word + [0] + [rnd.randint(0, 1) for _ in range(15)]),    # a second word before the first is read: rx_err too
+        "eop": (en | hi | 8 | (1 << 8), 8, [(0, 1)] + [(1, 0)] * 3 + [(0, 0)] * 3),  # a differential pair: both low is the end of a packet
+    }
+    for name, (rxcfg, waitmask, line) in scenarios.items():
+        for csr, write in (("SUS", 0b100), ("SUS", 0b1000), ("SUS", 0b10000), ("SUS", 0), ("SUS", 0b11100), ("SUS", 0x3), ("RXCFG", rxcfg), ("RXCFG", rxcfg ^ 1)):
+            await pw.frame(0x03, 0, 0)
+            await pw.frame(0x04, 0, 0xF)
+            pw.set_ui(0, 1)
+            pw.set_ui(1, 1)
+            src = SUS_PROBE.format(tcfg=fall, rxcfg=rxcfg, waitmask=waitmask, write=write, csr=csr)
+            await pw.load_asm(0, src, step_defs(period))
+            await pw.run(0b0001)
+            await ClockCycles(dut.clk, 300)
+            await drive_line(pw, line, period, idle=1, second_idle=1)
+            await pw.wait_halt(0b0001, limit=1200)
+            r = await regs_of(pw, 0)
+            dut._log.info("%s write %s %#x: SUS before %#06x after %#06x", name, csr, write, r[2], r[4])
+
+
+# the host's CLRLATE (and a late flag to clear): a loop that is too slow for its tick
+LATE_PROBE = """
+        li   r1, STEP_LO
+        csrw r1, STEPL
+        ldi  r1, STEP_HI
+        csrw r1, STEPH
+        ldi  r6, T_RUN
+        csrw r6, TCFG
+        ldi  r5, 8
+loop:   sync
+        addi r0, 1
+        addi r0, 1
+        addi r0, 1
+        addi r0, 1
+        addi r0, 1
+        addi r0, 1
+        addi r0, 1
+        addi r0, 1
+        addi r0, 1
+        addi r0, 1
+        addi r0, 1
+        addi r0, 1
+        djnz r5, loop
+        ldi  r6, 0
+        csrw r6, TCFG           ; the timing unit stops: nothing sets late again
+        halt
+"""
+
+
+@cocotb.test(**skip_gl)
+async def test_the_hosts_clrlate_clears_the_flags_it_names(dut):
+    pw = await start(dut)
+    for mask in (0x1, 0x2, 0x4, 0x8, 0xF, 0x0, 0x3, 0xC, 0xA, 0x5):
+        await pw.frame(0x03, 0, 0)
+        await pw.frame(0x04, 0, 0xF)
+        await pw.frame(0x0B, 0, 0xF)
+        await pw.load_asm(1, LATE_PROBE, step_defs(9.5), start=True)
+        await pw.frame(0x0C, 0, 0)
+        await pw.frame(0x0C, 2, 0)
+        await pw.frame(0x0C, 3, 0)
+        await pw.run(0b0010)
+        await pw.wait_halt(0b0010, limit=800)
+        before = await pw.stat()
+        await pw.frame(0x0B, 0, mask)
+        after = await pw.stat()
+        dut._log.info("CLRLATE %#x: STAT before %#06x after %#06x", mask, before, after)
+        assert (before >> 4) & 0xF == 0x2, f"thread 1 should be late before CLRLATE: STAT {before:#06x}"
+        assert (after >> 4) & 0xF == (0x2 if not (mask & 2) else 0), f"CLRLATE {mask:#x}: STAT {after:#06x}"
+
+
+# ------------------------------------------------- the host reads and writes the data memory while four threads stream through it
+STREAM_PROBE = """
+        csrr r1, TID
+        shli r1, 6
+        csrw r1, DADDR
+        ldi  r5, 100
+loop:   csrr r2, DATA           ; the pointer moves on by one
+        add  r3, r2
+        xor  r4, r2
+        csrw r3, DATAN          ; the sum into the next word, the pointer stays: the next read gets it
+        djnz r5, loop
+        halt
+"""
+
+
+@cocotb.test(**skip_gl)
+async def test_host_ram_accesses_among_four_streaming_threads(dut):
+    pw = await start(dut)
+    rnd = random.Random(31)
+    await pw.load_asm(0, STREAM_PROBE, {})
+    for t in range(4):
+        for i in range(64):
+            await pw.ram_write(64 * t + i, rnd.getrandbits(16))
+        await pw.frame(0x0C, t, 0)
+    await pw.run(0b1111)
+    for _ in range(50):
+        await ClockCycles(dut.clk, rnd.randrange(0, 60))
+        a = rnd.randrange(256)
+        if rnd.random() < 0.5:
+            await pw.ram_write(a, rnd.getrandbits(16))
+        else:
+            await pw.ram_read(a)
+    await pw.wait_halt(0b1111, limit=800)
+    for t in range(4):
+        for r in range(1, 6):
+            await pw.reg(t, r)
+    for a in range(0, 256, 3):
+        await pw.ram_read(a)
+
+
+# ------------------------------------------------- resets in the middle of host frames and of running programs: run on the chip alone (the model has no reset in the middle)
+class ResetRec(Pw):
+    """The testbench object with a log of the input pins and of rst_n as the chip sees them, to write a trace for the replays (tools/gl_fast/trace.h)."""
+
+    def __init__(self, dut):
+        super().__init__(dut)
+        self.inlog = []
+        self.rstlog = []
+
+    async def _monitor(self):
+        from cocotb.triggers import RisingEdge
+        from pwtb import ival
+        last, last_in, last_rst = None, None, None
+        dut = self.dut
+        while True:
+            await RisingEdge(dut.clk)
+            self.cycle += 1
+            cur = (ival(dut.uo_out, self.xseen), ival(dut.uio_out, self.xseen), ival(dut.uio_oe, self.xseen))
+            if cur != last:
+                self.log.append((self.cycle,) + cur)
+                last = cur
+            inp = (int(dut.ui_in.value), int(dut.uio_in.value))
+            if inp != last_in:
+                self.inlog.append((self.cycle,) + inp)
+                last_in = inp
+            r = int(dut.rst_n.value)
+            if r != last_rst:
+                self.rstlog.append((self.cycle, r))
+                last_rst = r
+
+
+def export_trace(pw, name):
+    """A run of the chip alone as a trace: its own outputs, MISO included, are the expected ones."""
+    import os
+    d = os.environ.get("TRACE_DIR")
+    if not d:
+        return
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, name + ".txt"), "w") as f:
+        f.write("C %d\nM\n" % pw.cycle)
+        f.writelines("R %d %d\n" % tuple(r) for r in pw.rstlog)
+        f.writelines("J %d %d %d\n" % tuple(r) for r in pw.inlog)
+        f.writelines("O %d %d %d %d\n" % (c, uo & 0xFF, uio, oe) for c, uo, uio, oe in pw.log)
+
+
+async def start_rec(dut):
+    pw = ResetRec(dut)
+    await pw.start()
+    return pw
+
+
+@cocotb.test(**skip_gl)
+async def test_host_link_after_a_reset_with_its_pins_in_every_state(dut):
+    """Reset with CS_N, SCK and MOSI at each of their eight levels, for one clock and for several, then a command at once, after a few clocks, and after more: whether the
+    command is taken depends on how the host link counts clocks after the reset, which is what the registers' reset values decide."""
+    from pwtb import SCK, MOSI, CSN
+    pw = await start_rec(dut)
+    clk = dut.clk
+    taken = {}
+    for csn in (0, 1):
+        for sck in (0, 1):
+            for mosi in (0, 1):
+                for n in (1, 3):
+                    for wait in (0, 2, 9):
+                        pw.set_ui(CSN, csn)
+                        pw.set_ui(SCK, sck)
+                        pw.set_ui(MOSI, mosi)
+                        dut.rst_n.value = 0
+                        await ClockCycles(clk, n)
+                        dut.rst_n.value = 1
+                        await ClockCycles(clk, wait)
+                        # a write to the mailbox of thread 0: taken if the chip counted exactly 32 clocks
+                        await pw.frame(0x06, 0, 0x1234 + wait)
+                        pw.set_ui(CSN, 1)
+                        pw.set_ui(SCK, 0)
+                        await ClockCycles(clk, 20)
+                        st = await pw.stat()
+                        taken[(csn, sck, mosi, n, wait)] = (st >> 8) & 1       # mbi_v of thread 0
+                        await pw.frame(0x04, 0, 0xF)                           # forget the mailbox: PCRST
+    dut._log.info("command taken after a reset: %d of %d", sum(taken.values()), len(taken))
+    assert taken[(1, 0, 0, 3, 9)] == 1, "after a reset with the host link idle the first command must be taken"
+    export_trace(pw, "host_link_after_reset")
+
+
+@cocotb.test(**skip_gl)
+async def test_a_reset_keeps_the_data_memory_and_leaves_the_host_link_quiet(dut):
+    """Reset, for one clock and for more, while the data memory holds words: they are still there (a reset pulse never writes the memory), the first frame after the
+    reset shows an empty result register, and the status is that of a chip that has not run."""
+    pw = await start_rec(dut)
+    clk = dut.clk
+    rnd = random.Random(77)
+    words = [rnd.randrange(1, 65536) for _ in range(12)]
+    for n in (1, 2, 3, 12):
+        for a, w in enumerate(words):
+            await pw.ram_write(a, w)
+        await pw.frame(0x0F, 0, 0)
+        pw._page = 0
+        dut.rst_n.value = 0
+        await ClockCycles(clk, n)
+        dut.rst_n.value = 1
+        await ClockCycles(clk, 6)
+        first = await pw.frame(0x00)
+        assert first == 0, f"reset of {n} clocks: the result register is not empty after the reset ({first:#x})"
+        for a, w in enumerate(words):
+            assert await pw.ram_read(a) == w, f"reset of {n} clocks changed data memory word {a}"
+        assert await pw.stat() == 0, "the chip is not idle after a reset"
+    export_trace(pw, "reset_keeps_memory")
 
 
 # ------------------------------------------------- the host link: frames of any other length are not commands

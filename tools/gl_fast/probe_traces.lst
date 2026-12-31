@@ -22,3 +22,11 @@ gl/apptr/serial_random_a.txt
 gl/apptr/serial_random_b.txt
 gl/apptr/serial_random_c.txt
 gl/apptr/serial_random_d.txt
+gl/apptr/clrlate.txt
+gl/apptr/crc_wide_3.txt
+gl/apptr/crc_wide_4.txt
+gl/apptr/host_link_after_reset.txt
+gl/apptr/host_ram_streaming.txt
+gl/apptr/reset_keeps_memory.txt
+gl/apptr/sus_rxcfg_write.txt
+gl/apptr/tstat_write.txt

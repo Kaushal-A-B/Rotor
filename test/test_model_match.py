@@ -422,7 +422,11 @@ EXTRA_TESTS = [
     ("serial_random_" + n, getattr(t_probe, "test_serial_unit_in_random_configurations_" + n)) for n in t_probe.FUZZ_SEEDS] + [
     ("crc_wide_%d" % n, getattr(t_probe, "test_crc_unit_random_polynomials_and_every_count_%d" % n)) for n in t_probe.CRC_WIDE_SEEDS] + [
     ("pins_every_owner", t_probe.test_every_pin_is_driven_by_every_thread),
-    ("program_sweep", t_probe.test_every_word_of_the_program_memory_is_executed)]
+    ("program_sweep", t_probe.test_every_word_of_the_program_memory_is_executed),
+    ("tstat_write", t_probe.test_a_write_to_tstat_clears_the_flags_it_names),
+    ("sus_rxcfg_write", t_probe.test_a_write_to_sus_or_rxcfg_clears_receiver_flags),
+    ("clrlate", t_probe.test_the_hosts_clrlate_clears_the_flags_it_names),
+    ("host_ram_streaming", t_probe.test_host_ram_accesses_among_four_streaming_threads)]
 
 for _name, _t in EXTRA_TESTS:
     globals()["test_match_" + _name] = _make(_name, _t)
