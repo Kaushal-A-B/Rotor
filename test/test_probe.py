@@ -15,6 +15,7 @@ import cocotb
 from cocotb.triggers import ClockCycles
 
 from pwtb import Pw, step_defs, load_source  # sets up sys.path
+import pwasm  # noqa: E402
 import test_serial as ts  # noqa: E402
 
 GL = ts.GL
@@ -231,6 +232,64 @@ for _c in rx_cases():
 del _c
 
 
+# ------------------------------------------------- the serial unit in random configurations
+def random_line(rnd, rxcfg, nbits=44):
+    """Whatever a line can carry: random bits, runs of ones and zeros, a pair that ends a packet if the receiver is differential."""
+    diff = bool(rxcfg & 8)
+    bits = []
+    while len(bits) < nbits:
+        r = rnd.random()
+        if r < 0.45:
+            bits.append(rnd.randint(0, 1))
+        elif r < 0.7:
+            bits += [1] * rnd.randint(3, 9)
+        elif r < 0.9:
+            bits += [0] * rnd.randint(3, 9)
+        else:
+            bits += [rnd.randint(0, 1)] * 2
+    if not diff:
+        return bits
+    line = [(b, 1 - b if rnd.random() < 0.9 else b) for b in bits]
+    return line + [(0, 0)] * rnd.randint(1, 3) + [(1, 0)] * 2
+
+
+def random_case(seed):
+    """(name, RXCFG, TXCFG, SCFG, line, TCFG, first bit, None) with every bit of the four configuration words drawn at random from what they can mean."""
+    rnd = random.Random(seed)
+    rxcfg = 1 | (rnd.randint(0, 1) << 1) | (rnd.randint(0, 1) << 2) | (rnd.randint(0, 1) << 3) | (1 << 8) | (rnd.randint(0, 1) << 12)
+    mode = rnd.choice([0, 1, 2, 2])
+    txcfg = mode | (rnd.randint(0, 1) << 2) | (rnd.randint(0, 1) << 3) | (2 << 4) | (3 << 8) | (rnd.randint(0, 1) << 12) | (rnd.randint(0, 1) << 13) | (rnd.randint(0, 1) << 14)
+    scfg = rnd.randint(0, 15)
+    tcfg = rnd.choice([0x20, 0x10, 0x30]) | 0x80
+    first = rxcfg >> 12 & 1
+    idle = rxcfg >> 12 & 1
+    ones = rnd.getrandbits(1)
+
+    def build(d, rxcfg=rxcfg, rnd=rnd):
+        return random_line(rnd, rxcfg)
+    return ("fuzz%d" % seed, rxcfg, txcfg, scfg, build, tcfg, first, None)
+
+
+def make_fuzz_test(name, seeds):
+    async def run(dut):
+        pw = await start(dut)
+        await pw.own_pins({2: 1, 3: 1})
+        for seed in seeds:
+            case = random_case(seed)
+            streams = [[0] * 40 for _ in range(4)]        # the builder ignores what it is given and draws a line
+            got = await rx_run(pw, case, streams, period=120, limit=14)
+            dut._log.info("%s: RXCFG %#06x TXCFG %#06x SCFG %#x TCFG %#x: %d words back", case[0], case[1], case[2], case[3], case[5], len(got))
+    run.__name__ = run.__qualname__ = "test_serial_unit_in_random_configurations_" + name
+    run.__doc__ = "the receiver and the transmitter with random configuration words, seeds %s" % (seeds,)
+    return cocotb.test(**skip_gl)(run)
+
+
+FUZZ_SEEDS = {"a": (11, 12, 13, 14), "b": (21, 22, 23, 24), "c": (31, 32, 33, 34), "d": (41, 42, 43, 44)}
+for _n, _s in FUZZ_SEEDS.items():
+    globals()["test_serial_unit_in_random_configurations_" + _n] = make_fuzz_test(_n, _s)
+del _n, _s
+
+
 # ------------------------------------------------- the CRC unit with four different polynomials at once
 CRC_PROBE = """
         csrr r1, TID
@@ -309,6 +368,42 @@ async def test_crc_unit_four_polynomials_at_once(dut):
         assert len(pw.edges(t)) >= 4, f"thread {t}: nothing came out of its pin"
 
 
+def crc_params_wide(seed, t, feeds=30):
+    """A 32-bit polynomial and start value drawn at random, and `feeds` different bit counts from the whole range of the five-bit count register (0 to 31: the
+    unit takes 16 data bits at most, what it does with a count above that is part of the chip)."""
+    rnd = random.Random(seed * 101 + t)
+    words = [rnd.getrandbits(16), rnd.getrandbits(16), rnd.getrandbits(16), rnd.getrandbits(16)]
+    ns = rnd.sample(range(32), feeds)
+    for n in ns:
+        words += [n, rnd.getrandbits(16)]
+    return words
+
+
+def make_crc_wide(seed):
+    async def run(dut):
+        pw = await start(dut)
+        period = 150
+        await pw.own_pins({t: t for t in range(4)})
+        await pw.load_asm(0, CRC_PROBE.replace("ldi  r4, 16 ", "ldi  r4, 30 "), step_defs(period))
+        for t in range(4):
+            for i, w in enumerate(crc_params_wide(seed, t)):
+                await pw.ram_write(64 * t + i, w)
+            await pw.frame(0x0C, t, 0)
+        await pw.run(0b1111)
+        await pw.wait_halt(0b1111, limit=5000)
+        for t in range(4):
+            assert len(pw.edges(t)) >= 4, f"thread {t}: nothing came out of its pin"
+    run.__name__ = run.__qualname__ = "test_crc_unit_random_polynomials_and_every_count_%d" % seed
+    run.__doc__ = "random polynomials and start values, thirty different bit counts out of 0..31, four threads at once (seed %d)" % seed
+    return cocotb.test(**skip_gl)(run)
+
+
+CRC_WIDE_SEEDS = (1, 2)
+for _n in CRC_WIDE_SEEDS:
+    globals()["test_crc_unit_random_polynomials_and_every_count_%d" % _n] = make_crc_wide(_n)
+del _n
+
+
 # ------------------------------------------------- every output pin, timed and at once, with its output enable
 PIN_PROBE = """
         csrr r1, TID
@@ -355,6 +450,128 @@ async def test_all_pins_timed_and_immediate_with_output_enables(dut):
     await pw.wait_halt(0b1111, limit=1500)
     for p in (8, 9, 10, 11):
         assert pw.edges(p - 8, "uio"), f"pin P{p} never changed"
+
+
+@cocotb.test(**skip_gl)
+async def test_every_pin_is_driven_by_every_thread(dut):
+    """The pin probe four times, each time with the pins handed round to the next thread: every output register of every thread reaches every pin once."""
+    pw = await start(dut)
+    period = 200
+    rnd = random.Random(23)
+    await pw.load_asm(0, PIN_PROBE, step_defs(period))
+    for r in range(4):
+        await pw.frame(0x03, 0, 0)
+        await pw.frame(0x04, 0, 0xF)
+        await pw.own_pins({p: ((p // 2) + r) % 4 for p in range(16) if p != 7})
+        for t in range(4):
+            for i in range(24 * 4):
+                await pw.ram_write(64 * t + i, rnd.getrandbits(16))
+            await pw.frame(0x0C, t, 0)
+        await pw.run(0b1111)
+        await pw.wait_halt(0b1111, limit=1500)
+    for p in (8, 9, 10, 11):
+        assert pw.edges(p - 8, "uio"), f"pin P{p} never changed"
+
+
+# ------------------------------------------------- every word of the program memory executed, with every bit set and clear
+def program_sweep_source(seed):
+    """Four blocks of 30 random instructions that each leave their result in the registers (so that a stuck bit in any word changes what is dumped), one block per
+    thread, then a jump to the dump of r0..r6 shared by all four threads: 160 words of program, every one executed."""
+    rnd = random.Random(seed)
+    blocks = []
+    for t in range(4):
+        lines = []
+        for _ in range(30):
+            rd, rs = rnd.randrange(7), rnd.randrange(7)         # r7 is left to the dump
+            op = rnd.choice(["ldi", "ldh", "addi", "andi", "ori", "xori", "mov", "add", "sub", "and", "or", "xor", "shli", "shri", "add", "xor", "sub", "addi"])
+            if op in ("ldi", "ldh", "andi", "ori", "xori"):
+                lines.append("        %s r%d, %d" % (op, rd, rnd.randrange(256) if op != "andi" else rnd.randrange(128, 256)))
+            elif op == "addi":
+                lines.append("        addi r%d, %d" % (rd, rnd.randrange(-100, 100)))
+            elif op in ("shli", "shri"):
+                lines.append("        %s r%d, %d" % (op, rd, rnd.randrange(1, 8)))
+            else:
+                lines.append("        %s r%d, r%d" % (op, rd, rs))
+        blocks.append(lines)
+    return blocks
+
+
+SWEEP_TAIL = """
+dump:
+        csrr r7, TID
+        shli r7, 6
+        csrw r7, DADDR          ; r0..r6 to this thread's own words of the data memory, then out of the thread's pin
+        csrw r0, DATA
+        csrw r1, DATA
+        csrw r2, DATA
+        csrw r3, DATA
+        csrw r4, DATA
+        csrw r5, DATA
+        csrw r6, DATA
+        csrr r1, TID
+        shli r1, 4
+        csrw r1, TXCFG
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        ldi  r0, T_RUN
+        csrw r0, TCFG
+        csrr r1, TID
+        shli r1, 6
+        csrw r1, DADDR
+        ldi  r4, 7
+send:
+        csrr r0, SUS
+        tbit r0, 1
+        bt   send
+        csrr r5, DATA
+        csrw r5, TXD
+        ldi  r6, 16
+        csrw r6, TXN
+        djnz r4, send
+busy:
+        csrr r0, SUS
+        tbit r0, 0
+        bt   busy
+        halt
+"""
+
+
+@cocotb.test(**skip_gl)
+async def test_every_word_of_the_program_memory_is_executed(dut):
+    pw = await start(dut)
+    period = 150
+    await pw.own_pins({t: t for t in range(4)})
+    blocks = program_sweep_source(5)
+    src = ""
+    for t in range(4):
+        src += "t%d:\n" % t + "\n".join(blocks[t]) + "\n        jmp dump\n"
+    src += SWEEP_TAIL
+    words, syms = pwasm.assemble(src, step_defs(period), 0)
+    assert len(words) <= 160, f"{len(words)} words"
+    await pw.write_prog(words[:], 0)
+    for t in range(4):
+        await pw.frame(0x0C, t, syms["t%d" % t])
+    await pw.run(0b1111)
+    await pw.wait_halt(0b1111, limit=2500)
+    for t in range(4):
+        assert len(pw.edges(t)) >= 4, f"thread {t}: nothing came out of its pin"
+
+
+@cocotb.test(**skip_gl)
+async def test_the_sram_macro_is_wired_for_normal_use(dut):
+    """The data memory macro's tie-offs, read where they enter the macro: the delay select is high (the macro's own model prints an error otherwise, and on silicon
+    another delay path is used), the BIST path is off, every byte enabled, read and write enables are each other's opposite while it is enabled."""
+    pw = await start(dut)
+    sram = dut.user_project.core.dram.sram
+    assert int(sram.A_DLY.value) == 1, "A_DLY must be tied high"
+    assert int(sram.A_BIST_EN.value) == 0, "the BIST path must be off"
+    assert int(sram.A_BM.value) == 0xFFFF, "every byte must be enabled"
+    for _ in range(40):
+        await ClockCycles(dut.clk, 5)
+        if int(sram.A_MEN.value):
+            assert int(sram.A_REN.value) == 1 - int(sram.A_WEN.value)
 
 
 # ------------------------------------------------- the host link: frames of any other length are not commands

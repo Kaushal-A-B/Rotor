@@ -18,7 +18,12 @@ struct Stim {
   uint32_t frame_word = 0;
   bool in_frame = false;
   int wri_left = 0, wri_addr = 0, stage = 0;
-  int gen = 1;                                   // 1: the original generator; 2: also structured instruction words and bursts of input-pin activity (below)
+  int gen = 1;                                   // 1: the original generator; 2: also structured instruction words and bursts of input-pin activity (below); 3: gen 2 and resets in the middle of the run
+  // gen 3: rst is the level of rst_n. A reset comes every 3,000 .. 150,000 clocks at random (an own generator, so that the other generators' pins do not change) and lasts one clock
+  // in three, otherwise up to 60; the host-link pins are scrambled when it starts and a frame under way is dropped, as when a host resets the chip while it talks to it
+  int rst = 1; bool in_rst = false; uint64_t rs2 = 0, rst_next = 0, rst_end = 0;
+  uint64_t rnd2() { rs2 ^= rs2 >> 12; rs2 ^= rs2 << 25; rs2 ^= rs2 >> 27; return rs2 * 2685821657736338717ull; }
+  uint32_t rn2(uint32_t n) { return (uint32_t)((rnd2() >> 11) % n); }
   uint64_t bnext = 0; uint32_t bp = 20, bb = 0, bflip = 8;
 
   uint64_t rnd() { rs ^= rs >> 12; rs ^= rs << 25; rs ^= rs >> 27; return rs * 2685821657736338717ull; }
@@ -39,7 +44,7 @@ struct Stim {
   }
 
   uint32_t random_word(int kind) {
-    if (gen == 2 && rn(100) < 55) return structured_word();
+    if (gen >= 2 && rn(100) < 55) return structured_word();
     uint32_t op;
     uint32_t r = rn(100);
     if (r < 12) op = 30 + rn(2);            // csrr, csrw
@@ -57,6 +62,8 @@ struct Stim {
 
   bool init(uint64_t seed, const std::string& mode, const std::string& tracefile, uint32_t rate, int generator = 1) {
     gen = generator;
+    rs2 = seed * 0xD1B54A32D192ED03ull + 0x7654321ull; for (int i = 0; i < 8; i++) rnd2();
+    rst_next = 3000 + rn2(150000);
     rs = seed * 0x9E3779B97F4A7C15ull + 0x1234567ull; for (int i = 0; i < 8; i++) rnd();
     // the input pins' activity of this run: mean gap between changes 1/16 .. 16 times the rate
     uint32_t sh_a = rn(5), sh_b = rn(5);                  // (two statements: the order of evaluation of the two calls is then fixed)
@@ -112,9 +119,22 @@ struct Stim {
         else if (o == 399) { in_frame = false; next_frame = t + 1 + (rn(3) == 0 ? rn(4000) : rn(40)); }
       }
     }
+    if (gen == 3) {
+      if (!in_rst && t >= rst_next) {
+        in_rst = true; rst = 0; rst_end = t + (rn2(3) == 0 ? 1 + rn2(2) : 1 + rn2(60));
+        uint32_t m = rn2(8);                                   // the host-link pins as the host leaves them: any of the eight levels, sometimes the idle one
+        if (m != 0) { ui = (ui & ~((1 << CSN) | (1 << SCK) | (1 << MOSI))) | (((m >> 0) & 1) << CSN) | (((m >> 1) & 1) << SCK) | (((m >> 2) & 1) << MOSI); }
+        else ui = (ui & ~((1 << SCK) | (1 << MOSI))) | (1 << CSN);
+        in_frame = false; next_frame = t + 1 + rn2(8) * rn2(40);
+        if (rn2(4) == 0) { wri_left = 0; stage = 0; }
+        if (rn2(3) == 0) { int b = rn2(13); if (b < 5) ui ^= 1 << b; else uio ^= 1 << (b - 5); }   // and an input pin that changes with it
+      } else if (in_rst && t >= rst_end) {
+        in_rst = false; rst = 1; rst_next = t + 3000 + rn2(150000);
+      }
+    }
     // the other input pins
     if (rn(gap) == 0) { int b = rn(13); if (b < 5) ui ^= 1 << b; else uio ^= 1 << (b - 5); }
-    if (gen == 2) {
+    if (gen >= 2) {
       // bursts: for a few tens of thousands of clocks one input pin is looked at every bp clocks and flips with probability 1/bflip, so that it makes runs of equal bits at
       // about the bit rate of a thread (what bit stuffing, NRZI and end-of-packet detection have to work on)
       if (t >= bnext) { bp = 5 + rn(60); bb = rn(13); bflip = 2 + rn(10); bnext = t + 20000 + rn(60000); }

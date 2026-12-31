@@ -72,3 +72,11 @@ gl/apptr/pins_timed_and_immediate.txt
 gl/apptr/busy_with_stuffed_bit_owed.txt
 gl/apptr/host_link_frame_lengths.txt
 gl/apptr/csr_values_per_thread.txt
+gl/apptr/crc_wide_1.txt
+gl/apptr/crc_wide_2.txt
+gl/apptr/pins_every_owner.txt
+gl/apptr/program_sweep.txt
+gl/apptr/serial_random_a.txt
+gl/apptr/serial_random_b.txt
+gl/apptr/serial_random_c.txt
+gl/apptr/serial_random_d.txt

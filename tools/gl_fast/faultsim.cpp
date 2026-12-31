@@ -6,6 +6,7 @@
 //   faults are numbered 2k (pin k stuck at 0) and 2k+1 (pin k stuck at 1), k as in faults.tsv; +max limits each run to its first CLOCKS clocks
 //   +fuzz=SEED,CLOCKS[,TRACE]: after the runs, random stimulus (stim.h; with TRACE the host frames of that run) against the fault-free netlist's outputs; a difference at any clock detects.
 //     The detecting run is then numbered after the traces (traces.size() + the position of the +fuzz).
+//   +miso: also compare uo[7] (MISO), against the fault-free netlist's own value at that clock (the model's outputs do not hold it)
 //   prints one line per fault:  ID detected RUN CLOCK  |  ID undetected
 #include <cstdlib>
 #include <cstring>
@@ -19,6 +20,7 @@ typedef Vtt_um_protocol_emulator VTOP;
 
 static long base = 0;
 static int gen = 1;
+static bool use_miso = false;
 // the mask ports are as wide as the number of faultable pins: a plain integer up to 64 bits, an array of words above (Verilator's choice)
 template <class T> static inline auto setbit(T& v, int k) -> decltype(v[0], void()) { v[k >> 5] |= 1u << (k & 31); }
 template <class T> static inline auto setbit(T& v, int k) -> typename std::enable_if<std::is_integral<T>::value>::type { v |= (T)1 << k; }
@@ -43,7 +45,7 @@ static uint64_t fuzz_run(Fuzz& fz, long gid) {
   if (fid < 0) fz.ref.assign(fz.clocks, 0);
   for (uint64_t k = 1; k <= fz.clocks; k++) {
     st.step(k - 1, ui, uio);
-    top->ui_in = ui; top->uio_in = uio; top->clk = 0; top->eval();
+    top->ui_in = ui; top->uio_in = uio; top->rst_n = st.rst; top->clk = 0; top->eval();
     uint32_t v = (uint32_t)top->uo_out | ((uint32_t)top->uio_out << 8) | ((uint32_t)top->uio_oe << 16);
     if (fid < 0) fz.ref[k - 1] = v;
     else if (v != fz.ref[k - 1]) { bad = k; break; }
@@ -54,11 +56,11 @@ static uint64_t fuzz_run(Fuzz& fz, long gid) {
 }
 
 // returns the clock of the first difference, or 0
-static uint64_t run(const Trace& tr, uint64_t maxc, long gid) {
+static uint64_t run(const Trace& tr, uint64_t maxc, long gid, std::vector<uint8_t>* mr = nullptr) {
   int fid = gid < 0 ? -1 : (int)((((gid >> 1) - base) << 1) | (gid & 1));
   VTOP* top = new VTOP;
   if (fid >= 0) { int k = fid >> 1; if (fid & 1) setbit(top->fm1, k); else setbit(top->fm0, k); }
-  int ui = 1 << CSN, uio = 0;
+  int ui = 1 << CSN, uio = 0, rstv = 1;
   top->ena = 1; top->ui_in = ui; top->uio_in = uio; top->rst_n = 0; top->clk = 0;
   auto edge = [&]() { top->clk = 0; top->eval(); top->clk = 1; top->eval(); };
   for (int i = 0; i < 10; i++) edge();
@@ -70,11 +72,17 @@ static uint64_t run(const Trace& tr, uint64_t maxc, long gid) {
     while (ne < tr.ev.size() && tr.ev[ne].t <= k - 1) {
       const Ev& e = tr.ev[ne++];
       if (e.kind == 0) ui = (ui & ~(1 << e.a)) | (e.b << e.a);
+      else if (e.kind == 3) rstv = e.a;
       else { ui = (ui & ~0x1F) | (e.a & 0x1F); uio = e.b; }
     }
-    top->ui_in = ui; top->uio_in = uio; top->clk = 0; top->eval();
+    top->ui_in = ui; top->uio_in = uio; top->rst_n = rstv; top->clk = 0; top->eval();
     while (no < tr.outs.size() && tr.outs[no].c <= k) cur = tr.outs[no++];
-    if ((int)(top->uo_out & 0x7F) != cur.uo || (int)top->uio_out != cur.uio || (int)top->uio_oe != cur.oe) { bad = k; break; }
+    if ((int)(top->uo_out & (tr.miso ? 0xFF : 0x7F)) != cur.uo || (int)top->uio_out != cur.uio || (int)top->uio_oe != cur.oe) { bad = k; break; }
+    if (mr) {                                   // +miso: uo[7], the host link's MISO, which the model's outputs do not hold, against the fault-free netlist's own
+      uint8_t m = (top->uo_out >> 7) & 1;
+      if (fid < 0) { if (mr->size() < k) mr->resize(k, 0); (*mr)[k - 1] = m; }
+      else if (k <= mr->size() && (*mr)[k - 1] != m) { bad = k; break; }
+    }
     top->clk = 1; top->eval();
   }
   top->final(); delete top;
@@ -92,11 +100,14 @@ int main(int argc, char** argv) {
     else if (!strncmp(argv[i], "+list=", 6)) list = argv[i] + 6;
     else if (!strncmp(argv[i], "+base=", 6)) base = atol(argv[i] + 6);
     else if (!strncmp(argv[i], "+fuzz=", 6)) { Fuzz f; char tr[512] = ""; unsigned long long sd = 0, cl = 0; sscanf(argv[i] + 6, "%llu,%llu,%511s", &sd, &cl, tr); f.seed = sd; f.clocks = cl; f.trace = tr; fuzzes.push_back(f); }
+    else if (!strcmp(argv[i], "+miso")) use_miso = true;
     else if (!strncmp(argv[i], "+gen=", 5)) gen = atoi(argv[i] + 5);
     else if (!strncmp(argv[i], "+max=", 5)) maxc = strtoull(argv[i] + 5, 0, 10);
     else if (argv[i][0] == '+') continue;
     else { Trace t; if (!load_trace(argv[i], t)) { fprintf(stderr, "cannot read %s\n", argv[i]); return 2; } traces.push_back(std::move(t)); }
   }
+  std::vector<std::vector<uint8_t>> mref(traces.size());
+  if (use_miso) for (size_t r = 0; r < traces.size(); r++) run(traces[r], maxc, -1, &mref[r]);   // the fault-free netlist's MISO at every clock of each run
   for (auto& fz : fuzzes) fuzz_run(fz, -1);                 // the reference outputs, from the fault-free netlist
   std::vector<long> ids;
   if (list) { FILE* f = fopen(list, "r"); long v; while (f && fscanf(f, "%ld", &v) == 1) ids.push_back(v); if (f) fclose(f); }
@@ -104,7 +115,7 @@ int main(int argc, char** argv) {
   for (long id : ids) {
     int found = -1; uint64_t at = 0;
     for (size_t r = 0; r < traces.size(); r++) {
-      uint64_t b = run(traces[r], maxc, id);
+      uint64_t b = run(traces[r], maxc, id, use_miso ? &mref[r] : nullptr);
       if (b) { found = (int)r; at = b; break; }
     }
     for (size_t q = 0; found < 0 && q < fuzzes.size(); q++) { uint64_t b = fuzz_run(fuzzes[q], id); if (b) { found = (int)(traces.size() + q); at = b; } }

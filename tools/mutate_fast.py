@@ -252,7 +252,7 @@ def run_mutant(i, mut, work, runtime, stage1, lockstep_ref, args):
     t0 = time.time()
     sram = [os.path.join(ROOT, "test/sram_model/RM_IHPSG13_1P_256x16_c2_bm_bist.v"), os.path.join(ROOT, "test/sram_model/RM_IHPSG13_1P_core_behavioral_bm_bist.v")]
     srcs = [d + "/src/" + f for f in ("project.v", "pw_core.v", "pw_host.v", "pw_mem.v")] + sram
-    vflags = ["verilator", "-Wno-fatal", "-Wno-lint", "-Wno-style", "-Wno-UNOPTFLAT", "-Wno-TIMESCALEMOD", "-DFUNCTIONAL", "-DSIM", "-DSYNTHESIS", "--no-timing",
+    vflags = ["verilator", "-Wno-fatal", "-Wno-lint", "-Wno-style", "-Wno-UNOPTFLAT", "-Wno-TIMESCALEMOD", "-DFUNCTIONAL", "-DSIM", "-DSYNTHESIS", "--no-timing"] + os.environ.get("MUT_VFLAGS", "").split() + [
               "--top-module", "tt_um_protocol_emulator", "--x-assign", "fast", "--x-initial", "0", "-O3", "--cc", "--exe", "--Mdir", d + "/obj", "-o", "replay"]
     # stage 1 and stage 2 are one harness each; build both models in one directory tree each
     res = {}

@@ -311,9 +311,9 @@ async def check(dut, name, pw):
         # the run as a text trace for the Verilator replayers (tools/gl_fast/trace.h): every input pin as the chip saw it (J), the outputs on every change (O)
         os.makedirs(os.environ["TRACE_DIR"], exist_ok=True)
         with open(os.path.join(os.environ["TRACE_DIR"], name.replace(" ", "_") + ".txt"), "w") as f:
-            f.write("C %d\n" % n)
+            f.write("C %d\nM\n" % n)          # M: the outputs include uo[7], the host link's MISO, as the RTL drove it (the model has no MISO; the replays compare it with the RTL's)
             f.writelines("J %d %d %d\n" % tuple(r) for r in pw.inlog)
-            f.writelines("O %d %d %d %d\n" % (c, uo & 0x7F, uio, oe) for c, uo, uio, oe in log)
+            f.writelines("O %d %d %d %d\n" % (c, uo & 0xFF, uio, oe) for c, uo, uio, oe in log)
     try:
         st = rtl_state(dut)
     except Exception as e:     # hierarchy not reachable (gate level, other layout)
@@ -418,7 +418,11 @@ EXTRA_TESTS = [
     ("host_link_frame_lengths", t_probe.test_host_link_ignores_frames_of_other_lengths),
     ("busy_with_stuffed_bit_owed", t_probe.test_busy_ends_after_the_owed_stuffed_bit_in_every_mode),
     ("csr_values_per_thread", t_probe.test_every_system_register_keeps_a_value_of_its_own_per_thread),
-] + [("receiver_echo_" + c[0], getattr(t_probe, "test_receiver_echo_" + c[0])) for c in t_probe.rx_cases()]
+] + [("receiver_echo_" + c[0], getattr(t_probe, "test_receiver_echo_" + c[0])) for c in t_probe.rx_cases()] + [
+    ("serial_random_" + n, getattr(t_probe, "test_serial_unit_in_random_configurations_" + n)) for n in t_probe.FUZZ_SEEDS] + [
+    ("crc_wide_%d" % n, getattr(t_probe, "test_crc_unit_random_polynomials_and_every_count_%d" % n)) for n in t_probe.CRC_WIDE_SEEDS] + [
+    ("pins_every_owner", t_probe.test_every_pin_is_driven_by_every_thread),
+    ("program_sweep", t_probe.test_every_word_of_the_program_memory_is_executed)]
 
 for _name, _t in EXTRA_TESTS:
     globals()["test_match_" + _name] = _make(_name, _t)

@@ -218,7 +218,8 @@ def stage_commands():
         # of the probes of the state after reset, the receiver, the CRC unit, the pins, the host link and the transmitter's busy flag
         return [
             ("test_probe", "test_a_fresh_chip_after_a_reset_in_the_middle_of_a_run", 900),
-            ("test_model_match", "test_match_(state_after_reset|receiver_echo_|crc_four|pins_timed|host_link_frame|busy_with|csr_values)", 3000),
+            ("test_probe", "test_the_sram_macro_is_wired_for_normal_use", 300),
+            ("test_model_match", "test_match_(state_after_reset|receiver_echo_|crc_four|pins_timed|host_link_frame|busy_with|csr_values|serial_random_|crc_wide_|pins_every|program_sweep)", 4500),
         ]
     return [
         ("test_probe", "test_a_fresh_chip_after_a_reset_in_the_middle_of_a_run", 600),

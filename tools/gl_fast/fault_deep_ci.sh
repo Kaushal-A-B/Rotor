@@ -37,7 +37,7 @@ P
 i=0
 while [ "$i" -lt "$W" ]; do
   if [ -n "${FAULT_TRACES:-}" ]; then
-    "$work/fs/replay" +list="$work/list$i.txt" $(cat "$FAULT_TRACES") > "$work/res$i.txt" &
+    "$work/fs/replay" +list="$work/list$i.txt" ${FAULT_FLAGS:-} $(cat "$FAULT_TRACES") > "$work/res$i.txt" &
     i=$((i + 1)); continue
   fi
   "$work/fs/replay" +list="$work/list$i.txt" +gen=2 +fuzz=31,2000000 +fuzz=32,2000000 +fuzz=33,2000000 \

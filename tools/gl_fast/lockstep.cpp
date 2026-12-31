@@ -46,7 +46,7 @@ int main(int argc, char** argv) {
   const uint64_t BLOCK = 1u << 20;
   for (uint64_t k = 1; k <= clocks; k++) {
     st.step(k - 1, ui, uio);                // events at t are applied just after clock edge t
-    top->ui_in = ui; top->uio_in = uio; top->clk = 0; top->eval();
+    top->ui_in = ui; top->uio_in = uio; top->rst_n = st.rst; top->clk = 0; top->eval();
     uint64_t v = (uint64_t)top->uo_out | ((uint64_t)top->uio_out << 8) | ((uint64_t)top->uio_oe << 16);
     h = (h ^ v) * 1099511628211ull;
     if (v != lastv) { changes++; lastv = v; }

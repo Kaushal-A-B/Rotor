@@ -20,8 +20,9 @@ int main(int argc, char** argv) {
   Verilated::commandArgs(argc, argv);
   int bad_runs = 0;
   uint64_t total = 0;
+  bool emit = false;                       // +emit: print the chip's own outputs as `O` lines instead of comparing (to write a trace for a stimulus that has no model's outputs)
   bool stop_first = false;                 // +stop: end a run at its first difference (the mutation campaign does not need the rest)
-  for (int ai = 1; ai < argc; ai++) if (!strcmp(argv[ai], "+stop")) stop_first = true;
+  for (int ai = 1; ai < argc; ai++) { if (!strcmp(argv[ai], "+stop")) stop_first = true; if (!strcmp(argv[ai], "+emit")) emit = true; }
   for (int ai = 1; ai < argc; ai++) {
     if (argv[ai][0] == '+') continue;
     Trace tr;
@@ -30,7 +31,7 @@ int main(int argc, char** argv) {
     const std::vector<Ev>& ev = tr.ev; const std::vector<Out>& outs = tr.outs;
 
     VTOP* top = new VTOP;
-    int ui = 1 << CSN, uio = 0;
+    int ui = 1 << CSN, uio = 0, rstv = 1;
     top->ena = 1; top->ui_in = ui; top->uio_in = uio; top->rst_n = 0; top->clk = 0;
     auto edge = [&]() { top->clk = 0; top->eval(); top->clk = 1; top->eval(); };
     for (int i = 0; i < 10; i++) edge();
@@ -43,11 +44,13 @@ int main(int argc, char** argv) {
       while (ne < ev.size() && ev[ne].t <= k - 1) {
         const Ev& e = ev[ne++];
         if (e.kind == 0) ui = (ui & ~(1 << e.a)) | (e.b << e.a);
+        else if (e.kind == 3) rstv = e.a;
         else { ui = (ui & ~0x1F) | (e.a & 0x1F); uio = e.b; }
       }
-      top->ui_in = ui; top->uio_in = uio; top->clk = 0; top->eval();
-      int uo = top->uo_out & 0x7F, uo2 = top->uio_out, oe = top->uio_oe;
+      top->ui_in = ui; top->uio_in = uio; top->rst_n = rstv; top->clk = 0; top->eval();
+      int uo = top->uo_out & (tr.miso ? 0xFF : 0x7F), uo2 = top->uio_out, oe = top->uio_oe;
       while (no < outs.size() && outs[no].c <= k) { cur = outs[no++]; }
+      if (emit) { if (uo != ob_uo || uo2 != ob_uio || oe != ob_oe) printf("O %llu %d %d %d\n", (unsigned long long)k, uo, uo2, oe); cur.uo = uo; cur.uio = uo2; cur.oe = oe; }
       if (uo != cur.uo || uo2 != cur.uio || oe != cur.oe) {
         if (!nbad) { first = k; fprintf(stderr, "  first difference at clock %llu: model uo=%02x uio=%02x oe=%02x, chip uo=%02x uio=%02x oe=%02x\n", (unsigned long long)k, cur.uo, cur.uio, cur.oe, uo, uo2, oe); }
         nbad++;

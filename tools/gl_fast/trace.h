@@ -6,11 +6,12 @@
 #include <cstdlib>
 #include <vector>
 
-struct Ev { uint64_t t; int kind; int a; int b; };   // kind 0: ui bit a := b;  kind 2: ui bits 0..4 := a and uio := b
+struct Ev { uint64_t t; int kind; int a; int b; };   // kind 0: ui bit a := b;  kind 2: ui bits 0..4 := a and uio := b;  kind 3: rst_n := a
 struct Out { uint64_t c; int uo, uio, oe; };
 struct Trace {
   const char* name = "";
   uint64_t cycles = 0;
+  bool miso = false;       // an `M` line: the `O` lines carry uo[7] (MISO) too and the replays compare it
   std::vector<Ev> ev;      // in time order; an event at t is applied just after clock edge t
   std::vector<Out> outs;   // the model's outputs on every change
 };
@@ -38,6 +39,8 @@ inline bool load_trace(const char* path, Trace& tr) {
         jlast = a;
       }
     }
+    else if (tag == 'M') { tr.miso = true; }
+    else if (tag == 'R') { if (fscanf(f, "%llu %d", &c, &a) == 2) tr.ev.push_back({c ? c - 1 : 0, 3, a, 0}); }   // rst_n level from clock c on (a recorded run with a reset in the middle)
     else if (tag == 'I') { if (fscanf(f, "%llu %d %d", &c, &a, &b) == 3) tr.ev.push_back({c, 2, a, b}); }
     else if (tag == 'O') { if (fscanf(f, "%llu %d %d %d", &c, &a, &b, &d) == 4) tr.outs.push_back({c, a, b, d}); }
   }

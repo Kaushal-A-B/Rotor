@@ -6,3 +6,9 @@ fw_usb_request +mode=fw +trace=gl/txt/usb_request.1.txt +seed=7012 +clocks=60000
 fw_spiflash +mode=fw +trace=gl/txt/ho_spiflash.1.txt +seed=7013 +clocks=6000000
 fw_ds243x +mode=fw +trace=gl/txt/ho_ds243x.1.txt +seed=7014 +clocks=6000000
 fw_edid +mode=fw +trace=gl/txt/edid.1.txt +seed=7015 +clocks=6000000
+reset_a +mode=rand +seed=7101 +clocks=6000000 +gen=3
+reset_b +mode=rand +seed=7102 +clocks=6000000 +gen=3
+reset_c +mode=rand +seed=7103 +clocks=6000000 +gen=3
+reset_fw_qi +mode=fw +trace=gl/txt/qi.1.txt +seed=7111 +clocks=6000000 +gen=3
+reset_fw_usb +mode=fw +trace=gl/txt/usb_request.1.txt +seed=7112 +clocks=6000000 +gen=3
+reset_fw_spiflash +mode=fw +trace=gl/txt/ho_spiflash.1.txt +seed=7113 +clocks=6000000 +gen=3
