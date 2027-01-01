@@ -30,3 +30,17 @@ gl/apptr/host_ram_streaming.txt
 gl/apptr/reset_keeps_memory.txt
 gl/apptr/sus_rxcfg_write.txt
 gl/apptr/tstat_write.txt
+gl/apptr/carry_can.txt
+gl/apptr/carry_can_zero.txt
+gl/apptr/carry_hdlc5.txt
+gl/apptr/carry_manchester.txt
+gl/apptr/carry_plain.txt
+gl/apptr/carry_usb6.txt
+gl/apptr/comp_m0_s0.txt
+gl/apptr/comp_m0_s1.txt
+gl/apptr/comp_m1_s0.txt
+gl/apptr/comp_m1_s1.txt
+gl/apptr/comp_m2_s0.txt
+gl/apptr/comp_m2_s1.txt
+gl/apptr/host_link_odd_frames.txt
+gl/apptr/idle_poison.txt
