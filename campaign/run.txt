@@ -1,9 +1,8 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=5: the 5,061 stuck-at faults that the stages so far did not detect (campaign/fault_survivors7.txt; the 250 of the chunk that did not finish are run separately) against the 8 runs written
-# from the serial unit's and the timing unit's per-thread hardware (tools/gl_fast/round7_traces.lst: the serial unit in random configurations on threads 0, 2 and 3, every thread's own STEP, INIT and
-# TCFG, the mailboxes of all four threads)
+# PHASE=5: the 3,268 stuck-at faults that the stages so far did not detect (campaign/fault_survivors8.txt; the 250 of the chunk that did not finish are run separately) against 5 more runs
+# (tools/gl_fast/round8_traces.lst: every pin register of every thread written with random words and read back, the sampled pins with the host link's pins moving too, every transmit count from 1 to 31)
 PHASE=5
-FDEEP_CHUNKS=14
+FDEEP_CHUNKS=9
 FDEEP_PER=370
-FDEEP_IDS=campaign/fault_survivors7.txt
-FAULT_TRACES=tools/gl_fast/round7_traces.lst
+FDEEP_IDS=campaign/fault_survivors8.txt
+FAULT_TRACES=tools/gl_fast/round8_traces.lst

@@ -60,3 +60,8 @@ gl/apptr/serial_random_t2b.txt
 gl/apptr/serial_random_t3a.txt
 gl/apptr/serial_random_t3b.txt
 gl/apptr/timing_configs.txt
+gl/apptr/pin_values_readback.txt
+gl/apptr/sampled_pins_host.txt
+gl/apptr/txn_manchester.txt
+gl/apptr/txn_nrzi_stuff.txt
+gl/apptr/txn_plain.txt

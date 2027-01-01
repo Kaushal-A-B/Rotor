@@ -1463,6 +1463,164 @@ async def test_mailboxes_of_every_thread_carry_every_bit_both_ways(dut):
             await pw.reg(t, r)
 
 
+# ------------------------------------------------- every pin register of every thread written with random words and read back, the counts of the transmitter, the timing configuration
+PINVAL_PROBE = """
+        csrr r1, TID
+        shli r1, 6
+        csrw r1, DADDR
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        ldi  r0, T_RUN
+        csrw r0, TCFG
+        ldi  r4, 20
+loop:   csrr r2, DATA
+        csrw r2, POUT
+        csrr r3, DATA
+        csrw r3, POE
+        csrr r2, DATA
+        csrw r2, TOUT
+        csrr r3, DATA
+        csrw r3, TOE
+        sync
+        csrr r5, POUT
+        xor  r0, r5
+        csrr r5, POE
+        add  r0, r5
+        csrr r6, TOUT
+        xor  r1, r6
+        csrr r6, TOE
+        add  r1, r6
+        csrr r7, SMP
+        xor  r2, r7
+        csrr r7, TSTAT
+        add  r3, r7
+        djnz r4, loop
+        halt
+"""
+
+
+@cocotb.test(**skip_gl)
+async def test_every_pin_register_of_every_thread_written_with_random_words_and_read_back(dut):
+    pw = await start(dut)
+    rnd = random.Random(67)
+    await pw.load_asm(0, PINVAL_PROBE, step_defs(110))
+    for r in range(2):
+        await pw.frame(0x03, 0, 0)
+        await pw.frame(0x04, 0, 0xF)
+        await pw.own_pins({p: (p + r) % 4 for p in range(16) if p != 7})
+        for t in range(4):
+            for i in range(4 * 20 + 2):
+                await pw.ram_write(64 * t + i, rnd.getrandbits(16))
+            await pw.frame(0x0C, t, 0)
+        await pw.run(0b1111)
+        await pw.wait_halt(0b1111, limit=1500)
+        for t in range(4):
+            for reg in range(8):
+                await pw.reg(t, reg)
+
+
+SMPHOST_PROBE = SMP_PROBE.replace("ldi  r4, 40", "ldi  r4, 60")
+
+
+@cocotb.test(**skip_gl)
+async def test_sampled_pins_with_the_host_link_pins_moving_too(dut):
+    """The threads sample all sixteen pins, the three host-link pins among them. They move here too, in the ways that cannot make a command: SCK only while CS_N is high,
+    CS_N only while SCK is low, MOSI at any time."""
+    from pwtb import SCK, MOSI, CSN
+    pw = await start(dut)
+    rnd = random.Random(71)
+    await pw.own_pins({t: t for t in range(4)})
+    await pw.load_asm(0, SMPHOST_PROBE, step_defs(83))
+    for t in range(4):
+        await pw.frame(0x0C, t, 0)
+    await pw.run(0b1111)
+    cs, sck = 1, 0
+    for _ in range(500):
+        await ClockCycles(dut.clk, rnd.randrange(4, 40))
+        b = rnd.randrange(16)
+        if b < 5:
+            pw.set_ui(b, rnd.getrandbits(1))
+        elif b == 5 and cs:
+            sck ^= 1
+            pw.set_ui(SCK, sck)
+        elif b == 6:
+            pw.set_ui(MOSI, rnd.getrandbits(1))
+        elif b == 7 and not sck:
+            cs ^= 1
+            pw.set_ui(CSN, cs)
+        elif b >= 8:
+            pw.set_uio(b - 8, rnd.getrandbits(1))
+        if (await_halt := False):
+            break
+    pw.set_ui(SCK, 0)
+    pw.set_ui(CSN, 1)
+    await ClockCycles(dut.clk, 20)
+    await pw.wait_halt(0b1111, limit=800)
+    for t in range(4):
+        for reg in range(8):
+            await pw.reg(t, reg)
+
+
+TXN_PROBE = """
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        ldi  r0, T_RUN
+        csrw r0, TCFG
+        csrr r1, TID
+        shli r1, 4
+        addi r1, {cfg}
+        csrw r1, TXCFG
+        csrr r1, TID
+        shli r1, 6
+        csrw r1, DADDR
+        ldi  r4, 31
+next:   csrr r2, DATA           ; the word
+        csrr r3, DATA           ; its bit count, 1 to 31 in some order
+wait:   csrr r0, SUS
+        tbit r0, 1
+        bt   wait
+        csrw r2, TXD
+        csrw r3, TXN
+        djnz r4, next
+busy:   csrr r0, SUS
+        tbit r0, 0
+        bt   busy
+        csrr r6, TXN
+        halt
+"""
+
+
+def make_txn_test(name, cfg, seed):
+    async def run(dut):
+        pw = await start(dut)
+        rnd = random.Random(seed)
+        await pw.own_pins({t: t for t in range(4)})
+        await pw.load_asm(0, TXN_PROBE.format(cfg=cfg), step_defs(42))
+        for t in range(4):
+            counts = list(range(1, 32))
+            rnd.shuffle(counts)
+            for i, n in enumerate(counts):
+                await pw.ram_write(64 * t + 2 * i, rnd.getrandbits(16))
+                await pw.ram_write(64 * t + 2 * i + 1, n)
+            await pw.frame(0x0C, t, 0)
+        await pw.run(0b1111)
+        await pw.wait_halt(0b1111, limit=3000)
+        for t in range(4):
+            await pw.reg(t, 6)
+    run.__name__ = run.__qualname__ = "test_every_transmit_count_from_1_to_31_" + name
+    return cocotb.test(**skip_gl)(run)
+
+
+TXN_CASES = {"plain": (0, 1), "nrzi_stuff": (1 | 4, 2), "manchester": (2, 3)}
+for _k, (_c, _s) in TXN_CASES.items():
+    globals()["test_every_transmit_count_from_1_to_31_" + _k] = make_txn_test(_k, _c, _s)
+del _k, _c, _s
+
+
 # ------------------------------------------------- the host link: frames of any other length are not commands
 PIN_FROM_RAM = """
         ldi  r1, 0

@@ -58,10 +58,10 @@ Other entries count programs in their own way, so the numbers are not directly c
 |---|---|---|
 | Distinct firmware sources (`.pws`, no two the same) | **78**: 39 in `programs/`, 33 written by the blind agents, 6 by the held-out agents | `programs/`, `blind/`, `heldout/` |
 | Protocol decoders of sigrok with a test that drives the chip's pins into them | 104 of its 112 | [sigrok_accounting.md](sigrok_accounting.md) |
-| Recorded protocol runs replayed on the RTL and on the submitted netlist, compared with the model at every clock | **190** (116 blind-protocol runs, 74 runs of the chip's own firmware and probes), 91.2 million clocks | `test/traces/`, [gatelevel-replay.md](gatelevel-replay.md) |
+| Recorded protocol runs replayed on the RTL and on the submitted netlist, compared with the model at every clock | **236** (116 blind-protocol runs, 120 runs of the chip's own firmware and probes), 104.1 million clocks; the host link's MISO is compared too in the 120 | `test/traces/`, [gatelevel-replay.md](gatelevel-replay.md) |
 | Real devices served from captures, with the chip as the device | 10 captures of 6 kinds of device (EDID EEPROMs, LAN8720A, 24AA025UID, DS1307, AD5258, MCP23017) | [device-emulation.md](device-emulation.md) |
 
-We did not reach twice the number of programs of the entry with the most, and we do not claim to: the 190 recorded runs and 78 firmware sources are what is there, and the
+We did not reach twice the number of programs of the entry with the most, and we do not claim to: the 236 recorded runs and 78 firmware sources are what is there, and the
 104 decoders is the measure that does not depend on how one counts a program.
 
 ### A new protocol, start to finish, and what it can and cannot do

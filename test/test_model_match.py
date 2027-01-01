@@ -431,7 +431,10 @@ EXTRA_TESTS = [
     ("pin_registers_readback", t_probe.test_pin_registers_read_back_after_every_thread_has_driven_every_pin),
     ("sampled_pins", t_probe.test_sampled_pins_of_every_thread_against_random_pin_activity),
     ("timing_configs", t_probe.test_every_thread_with_its_own_step_init_and_timing_configuration),
-    ("mailboxes_all_threads", t_probe.test_mailboxes_of_every_thread_carry_every_bit_both_ways)] + [
+    ("mailboxes_all_threads", t_probe.test_mailboxes_of_every_thread_carry_every_bit_both_ways),
+    ("pin_values_readback", t_probe.test_every_pin_register_of_every_thread_written_with_random_words_and_read_back),
+    ("sampled_pins_host", t_probe.test_sampled_pins_with_the_host_link_pins_moving_too)] + [
+    ("txn_" + k, getattr(t_probe, "test_every_transmit_count_from_1_to_31_" + k)) for k in t_probe.TXN_CASES] + [
     ("carry_" + k, getattr(t_probe, "test_a_run_of_ones_before_stuffing_is_switched_on_" + k)) for k in t_probe.CARRY_CASES] + [
     ("comp_" + k, getattr(t_probe, "test_complement_pin_and_staged_outputs_" + k)) for k in t_probe.COMP_CASES]
 
