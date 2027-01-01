@@ -21,41 +21,45 @@ the pin numbers are those of `gl_data/faults/faults.tsv.xz`).
 | 6. what was left (5,736) against 8 runs written from the weak groups: the pin registers read back over MISO after every thread has driven every pin, the pins as the timing unit sampled them, eight more random configurations of the serial unit (run 53073032876) | 5,736 | 675 (11.8%) |
 | 7. what was left (5,061) against 8 runs: the serial unit in random configurations on threads 0, 2 and 3 (the receiver tests before used thread 1 only, and each thread has hardware of its own), every thread with a STEP, INIT and TCFG of its own, the mailboxes of all four threads (run 53085696519) | 5,061 | 1,793 (35.4%) |
 | 8. what was left (3,268) against 5 runs: every pin register of every thread written with random words and read back, the sampled pins with the host link's pins moving too, every transmit count from 1 to 31 in three modes (run 53091316223) | 3,268 | 451 (13.8%) |
-| **together** | 67,792 | **62,795 (92.6%)** |
+| 9. what was left (2,900) against the last three rounds' 22 runs: eight more random programs that use every word of the program memory (the same words hold other instructions, so other bits of them are used) and every pin as the pin that restarts a thread's bit clock (run 53096736860) | 2,900 | 251 (8.7%) |
+| 10. the same 2,900 against one more run: every register that reads back, written with random 16-bit words on every thread (run on e19331b; what it detected beyond stage 9 is counted) | 2,900 | 338 more (11.7%) |
+| **together** | 67,792 | **63,384 (93.5%)** |
 
 By kind of cell:
 
 | Cell kind | Faults | Detected | Share |
 |---|---|---|---|
-| multiplexer | 4,796 | 4,670 | 97.4% |
-| latch (the program memory) | 5,120 | 4,843 | 94.6% |
-| buffer / delay | 22,068 | 21,050 | 95.4% |
-| flip-flop | 5,042 | 4,923 | 97.6% |
-| gate | 26,036 | 24,843 | 95.4% |
-| inverter | 588 | 540 | 91.8% |
-| tie cell | 4,142 | 1,926 | 46.5% |
+| multiplexer | 4,796 | 4,690 | 97.8% |
+| latch (the program memory) | 5,120 | 4,870 | 95.1% |
+| buffer / delay | 22,068 | 21,195 | 96.0% |
+| flip-flop | 5,042 | 5,024 | 99.6% |
+| gate | 26,036 | 25,052 | 96.2% |
+| inverter | 588 | 543 | 92.3% |
+| tie cell | 4,142 | 2,010 | 48.5% |
 
 **2,071 of the faults are the fault-free circuit.** 2,026 tie-high cells hold the reset of a flip-flop high and 45 tie-low cells hold a constant low; stuck at the value they already have, nothing changes.
-None of the 2,071 is detected (checked), so: **62,795 of the 65,721 faults that change the circuit are detected (95.5%)**. (After stages 1 and 2 alone it was 44,649, 67.9%; every later stage was written after reading which register groups were weakest, so stages 3 to 8 are adapted to the weak spots, as the mutation probes are to the survivors. Before stage 5, on 31 December, it was 56,840 of 65,721, 86.5%.)
+None of the 2,071 is detected (checked), so: **63,384 of the 65,721 faults that change the circuit are detected (96.4%)**. (After stages 1 and 2 alone it was 44,649, 67.9%; every later stage was written after reading which register groups were weakest, so stages 3 to 8 are adapted to the weak spots, as the mutation probes are to the survivors. Before stage 5, on 31 December, it was 56,840 of 65,721, 86.5%.)
 
 ## The weak spot that the first stage showed, and how it was found
 
 The first stage detected 36.0%, and nearly nothing in the serial unit and the CRC unit. The faults were attributed to the register they feed (`tools/gl_fast/attribute_faults.py`, a forward search of the netlist to a named register):
 
-| Register group (netlist faults feeding it) | After stage 1 | After stage 2 | After stages 3 and 4 | After stage 8 |
+| Register group (netlist faults feeding it) | After stage 1 | After stage 2 | After stages 3 and 4 | After stage 10 |
 |---|---|---|---|---|
 | `crcs` (CRC state, 9,144) | 0.3% | 68.9% | 92.1% | 98.2% |
-| `crcp` (CRC polynomial, 1,890) | 4.8% | 26.1% | 73.2% | 89.8% |
+| `crcp` (CRC polynomial, 1,890) | 4.8% | 26.1% | 73.2% | 90.6% |
 | `regs` (thread registers, 3,886) | 47.1% | 85.9% | 92.2% | 97.6% |
 | `phase` (timing accumulators, 2,920) | 23.8% | 87.5% | 92.8% | 94.7% |
 | `imem` (program memory, 4,778) | 88.2% | 98.1% | 98.1% | 98.7% |
 | `rxd` (receiver data, 892) | 0.7% | 0.9% | 50.3% | 92.3% |
-| `rxcfg` (receiver setup, 882) | 1.7% | 3.2% | 69.2% | 78.5% |
-| `rxones` (receiver ones counter, 328) | | | 25.0% | 89.3% |
+| `rxcfg` (receiver setup, 882) | 1.7% | 3.2% | 69.2% | 92.0% |
+| `rxones` (receiver ones counter, 328) | | | 25.0% | 90.2% |
 | `txones` (transmitter ones counter, 352) | | | 52.0% | 96.0% |
 | `txd` / `txdn` (transmitter data, 1,114 / 870) | 21% / 24% | 36% / 37% | 93.3% / 91.7% | 93.5% / 91.7% |
 | `sout`, `soe`, `poe` (timed pin writes) | 18% / 14% / 19% | 47% / 31% / 37% | 63.7% / 62.6% / 62.9% | 71.7% / 78.3% / 76.2% |
-| `smp` (pins at the last tick, 840) | | | 46.9% | 89.6% |
+| `smp` (pins at the last tick, 840) | | | 46.9% | 90.6% |
+| `init_r` (each thread's INIT, 902) | | | 69.7% | 90.6% |
+| `tcfg` (each thread's timing configuration, 488) | | | 75.2% | 90.0% |
 | `host.result` (1,414) | | | 55.5% | 98.3% |
 
 Why: the blind runs (programs written for sigrok protocol decoders) use the CRC unit in 3 firmwares and the serial receiver in 1, and the CRC state is not visible at a pin unless the
@@ -65,13 +69,13 @@ million clocks) are now exported (`TRACE_DIR=... pytest`, `test/traces/app_trace
 
 ## What is still not detected, honestly
 
-2,926 faults that change the circuit are not detected by the recorded runs (65,721 that change it, less the 62,795 detected). 26 of them are proved redundant: `tools/gl_fast/fault_redundant.py` takes the netlist as a network of gates between registers, forces one cell output, follows what changes, and lets ABC's SAT sweeping decide whether any output of the logic of one clock can then differ for any input and any register value; for 26 none can (`gl_data/faults/redundant_round1.txt.xz`; the 2,071 tie-cell faults are the other redundant kind). The remaining 2,900 are not shown to be redundant: undetected is not the same as untestable.
-The groups where it is worst now: the timed pin-write staging registers (`sout` 72%, `poe` 76%, `soe` 78%: the bits of pins that no pin of the chip shows and that only a `csrr` of the register reads back), the receiver's configuration register (`rxcfg`, 78.5%), the thread timing configuration (`tcfg` 83%, `tickp` 76%) and the host link's shift-in register (`host.shin` 84%).
-The probes of 1 January each found that an earlier one had left something out: the receiver tests used thread 1 only, so the other three threads' receivers, ones counters and bit counters were never exercised (stage 7 detected 35% of the faults it saw); the reads of the pin registers were not sent anywhere (stage 6: the host reads them over MISO, which the replays compare only since 1 January). More of that kind would detect more; the last four stages took it from 86.5% to 95.5% of the faults that change the circuit.
+2,337 faults that change the circuit are not detected by the recorded runs (65,721 that change it, less the 63,384 detected). 26 of them are proved redundant: `tools/gl_fast/fault_redundant.py` takes the netlist as a network of gates between registers, forces one cell output, follows what changes, and lets ABC's SAT sweeping decide whether any output of the logic of one clock can then differ for any input and any register value; for 26 none can (`gl_data/faults/redundant_round1.txt.xz`; the 2,071 tie-cell faults are the other redundant kind). The remaining 2,311 are not shown to be redundant: undetected is not the same as untestable.
+The groups where it is worst now: the timed pin-write staging registers (`sout` 72%, `poe` 76%, `soe` 78%: the bits of pins that no pin of the chip shows and that only a `csrr` of the register reads back, and the tick logic that copies them), the host link's shift-in register (`host.shin`, 84%) and the CRC polynomial (`crcp`, 91%).
+Each probe of 1 January found that an earlier one had left something out: the receiver tests used thread 1 only, so the other three threads' receivers, ones counters and bit counters were never exercised (stage 7 detected 35% of the faults it saw); the reads of the pin registers were not sent anywhere (stage 6: the host reads them over MISO, which the replays compare only since 1 January); registers that only a `csrr` sees were never written with a full 16-bit word (stage 10). More of that kind would detect more; the ten stages took it from 86.5% to 96.4% of the faults that change the circuit.
 
 ## What this does and does not show
 
-- It shows what the recorded runs would notice if the netlist were wrong in one gate output (92.6% of them), with every number reproducible from the results file.
+- It shows what the recorded runs would notice if the netlist were wrong in one gate output (93.5% of them), with every number reproducible from the results file.
 - It does not show how a physical defect behaves (stuck-at is a model), it does not test scan or manufacturing patterns, and it is not coverage of the *design intent*: a fault the firmware never makes visible is
   not found, which is the point of the weak-spot table.
 - Every detected fault is detected against the cycle-exact model's pins at a clock, not against a waveform pattern.

@@ -1,8 +1,3 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=5: the 2,900 stuck-at faults that the stages so far did not detect and that are not proved redundant (campaign/fault_survivors9.txt; the same as the run before, which is still
-# going) against one more run (tools/gl_fast/round10_traces.lst: every register that reads back, written with random 16-bit words on every thread)
-PHASE=5
-FDEEP_CHUNKS=4
-FDEEP_PER=730
-FDEEP_IDS=campaign/fault_survivors9.txt
-FAULT_TRACES=tools/gl_fast/round10_traces.lst
+# PHASE=0: nothing to run. The last campaigns (1 January 2027) are described in docs/mutation.md and docs/fault-campaign.md; their settings are in the git history of this file.
+PHASE=0
