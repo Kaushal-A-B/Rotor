@@ -110,3 +110,11 @@ gl/apptr/serial_random_g.txt
 gl/apptr/serial_random_h.txt
 gl/apptr/serial_random_i.txt
 gl/apptr/serial_random_j.txt
+gl/apptr/mailboxes_all_threads.txt
+gl/apptr/serial_random_t0a.txt
+gl/apptr/serial_random_t0b.txt
+gl/apptr/serial_random_t2a.txt
+gl/apptr/serial_random_t2b.txt
+gl/apptr/serial_random_t3a.txt
+gl/apptr/serial_random_t3b.txt
+gl/apptr/timing_configs.txt

@@ -14,7 +14,7 @@ import zlib
 import cocotb
 from cocotb.triggers import ClockCycles
 
-from pwtb import Pw, step_defs, load_source  # sets up sys.path
+from pwtb import Pw, step_defs, step_for, load_source  # sets up sys.path
 import pwasm  # noqa: E402
 import test_serial as ts  # noqa: E402
 
@@ -157,19 +157,19 @@ def rx_cases():
     ]
 
 
-async def rx_run(pw, case, streams, period=120, limit=40):
-    """Feed the streams to the receive-and-echo firmware; returns the words it reported, in order."""
+async def rx_run(pw, case, streams, period=120, limit=40, thread=1):
+    """Feed the streams to the receive-and-echo firmware (on this thread); returns the words it reported, in order."""
     name, rxcfg, txcfg, scfg, build, tcfg, first, raw = case
     await pw.frame(0x03, 0, 0)
     await pw.frame(0x04, 0, 0xF)
     idle = 1 if rxcfg & (1 << 12) else 0
     pw.set_ui(0, idle)
     pw.set_ui(1, 1)
-    await pw.load_asm(1, RX_ECHO, step_defs(period))
-    await pw.run(0b0010)
+    await pw.load_asm(thread, RX_ECHO, step_defs(period))
+    await pw.run(1 << thread)
     await ClockCycles(pw.dut.clk, 200)
     for w in (rxcfg, txcfg, scfg, tcfg):
-        await pw.mbx_send(1, w)
+        await pw.mbx_send(thread, w)
     await ClockCycles(pw.dut.clk, 400)
     done = []
 
@@ -189,8 +189,8 @@ async def rx_run(pw, case, streams, period=120, limit=40):
     task = cocotb.start_soon(drive())
     got = []
     while len(got) < limit:
-        if (await pw.stat()) & 0x2000:
-            got.append(await pw.read(0x07, 1))
+        if (await pw.stat()) & (0x1000 << thread):
+            got.append(await pw.read(0x07, thread))
         elif done:
             break
     await task
@@ -270,17 +270,17 @@ def random_case(seed):
     return ("fuzz%d" % seed, rxcfg, txcfg, scfg, build, tcfg, first, None)
 
 
-def make_fuzz_test(name, seeds):
+def make_fuzz_test(name, seeds, thread=1):
     async def run(dut):
         pw = await start(dut)
-        await pw.own_pins({2: 1, 3: 1})
+        await pw.own_pins({2: thread, 3: thread})
         for seed in seeds:
             case = random_case(seed)
             streams = [[0] * 40 for _ in range(4)]        # the builder ignores what it is given and draws a line
-            got = await rx_run(pw, case, streams, period=120, limit=14)
+            got = await rx_run(pw, case, streams, period=120, limit=14, thread=thread)
             dut._log.info("%s: RXCFG %#06x TXCFG %#06x SCFG %#x TCFG %#x: %d words back", case[0], case[1], case[2], case[3], case[5], len(got))
     run.__name__ = run.__qualname__ = "test_serial_unit_in_random_configurations_" + name
-    run.__doc__ = "the receiver and the transmitter with random configuration words, seeds %s" % (seeds,)
+    run.__doc__ = "the receiver and the transmitter of thread %d with random configuration words, seeds %s" % (thread, seeds)
     return cocotb.test(**skip_gl)(run)
 
 
@@ -289,6 +289,12 @@ FUZZ_SEEDS = {"a": (11, 12, 13, 14), "b": (21, 22, 23, 24), "c": (31, 32, 33, 34
 for _n, _s in FUZZ_SEEDS.items():
     globals()["test_serial_unit_in_random_configurations_" + _n] = make_fuzz_test(_n, _s)
 del _n, _s
+# the same on the other three threads: their serial units are separate hardware, and the tests above reach thread 1 only
+FUZZ_THREADS = {"t0a": (0, (111, 112, 113, 114)), "t0b": (0, (121, 122, 123, 124)), "t2a": (2, (131, 132, 133, 134)), "t2b": (2, (141, 142, 143, 144)),
+                "t3a": (3, (151, 152, 153, 154)), "t3b": (3, (161, 162, 163, 164))}
+for _n, (_t, _s) in FUZZ_THREADS.items():
+    globals()["test_serial_unit_in_random_configurations_" + _n] = make_fuzz_test(_n, _s, _t)
+del _n, _t, _s
 
 
 # ------------------------------------------------- the CRC unit with four different polynomials at once
@@ -1342,6 +1348,119 @@ async def test_sampled_pins_of_every_thread_against_random_pin_activity(dut):
     for t in range(4):
         for reg in range(8):
             await pw.reg(t, reg)
+
+
+# ------------------------------------------------- every thread with an INIT, a STEP and a TCFG of its own, a timed pin toggle whose clock they decide, and all of them read back
+TIMING_PROBE = """
+        csrr r1, TID
+        shli r1, 3
+        addi r1, 8
+        csrw r1, DADDR
+        csrr r0, DATA
+        csrw r0, STEPL
+        csrr r0, DATA
+        csrw r0, STEPH
+        csrr r0, DATA
+        csrw r0, INIT
+        csrr r0, DATA
+        csrw r0, TCFG           ; the timing unit starts with these
+        csrr r1, TID
+        ldi  r2, 0
+        ldi  r4, 14
+step:   sync
+        xori r2, 1              ; the bit of this thread's pin P8+TID that is written at each tick
+        csrr r1, TID
+        ldi  r3, 1
+        ldi  r5, 8
+        add  r5, r1
+        ; r3 << r5: by repeated doubling
+dbl:    shli r3, 1
+        addi r5, -1
+        tz   r5
+        bf   dbl
+        tz   r2
+        bt   low
+        csrw r3, TOUT
+        jmp  cont
+low:    ldi  r0, 0
+        csrw r0, TOUT
+cont:   djnz r4, step
+        csrr r0, STEPL
+        csrr r1, STEPH
+        csrr r5, INIT
+        csrr r6, TCFG
+        csrr r7, TSTAT
+        halt
+"""
+
+
+@cocotb.test(**skip_gl)
+async def test_every_thread_with_its_own_step_init_and_timing_configuration(dut):
+    pw = await start(dut)
+    rnd = random.Random(53)
+    await pw.own_pins({8 + t: t for t in range(4)})
+    await pw.load_asm(0, TIMING_PROBE, {})
+    for rnd_round in range(3):
+        await pw.frame(0x03, 0, 0)
+        await pw.frame(0x04, 0, 0xF)
+        for t in range(4):
+            step = step_for(rnd.choice([40, 64, 97, 131, 200]) + rnd.random())
+            base = 8 * (t + 1)
+            await pw.ram_write(base + 0, step & 0xFFFF)
+            await pw.ram_write(base + 1, (step >> 16) & 0xFF)
+            await pw.ram_write(base + 2, rnd.getrandbits(16))
+            await pw.ram_write(base + 3, rnd.choice([0x40, 0x40 | 0x10 | 0x80, 0x40 | 0x20 | 0x80, 0x40 | 0x30 | 0x80, 0x40 | (1 << 2)]))
+            await pw.frame(0x0C, t, 0)
+        await pw.run(0b1111)
+        await pw.wait_halt(0b1111, limit=1500)
+        for t in range(4):
+            for r in range(8):
+                await pw.reg(t, r)
+
+
+# ------------------------------------------------- the mailboxes of every thread, both ways, with words that differ in every bit
+MBX_PROBE = """
+        csrr r7, TID
+        shli r7, 12
+        ldi  r0, 0xA5
+        add  r7, r0             ; a word of this thread's own
+        ldh  r0, 0x5A
+        xor  r7, r0
+        ldi  r4, 6
+loop:
+w_in:   csrr r0, MBXS
+        tbit r0, 0
+        bf   w_in
+        csrr r1, MBXI           ; the host's word, reading consumes it
+        xor  r1, r7
+        add  r7, r1
+w_out:  csrr r0, MBXS
+        tbit r0, 1
+        bt   w_out
+        csrw r1, MBXO
+        djnz r4, loop
+        halt
+"""
+
+
+@cocotb.test(**skip_gl)
+async def test_mailboxes_of_every_thread_carry_every_bit_both_ways(dut):
+    pw = await start(dut)
+    rnd = random.Random(61)
+    await pw.load_asm(0, MBX_PROBE, {})
+    for t in range(4):
+        await pw.frame(0x0C, t, 0)
+    await pw.run(0b1111)
+    words = [0xFFFF, 0x0000, 0xAAAA, 0x5555, 0x8001, 0x7FFE]
+    for i in range(6):
+        for t in range(4):
+            await pw.mbx_send(t, words[(i + t) % 6] ^ (rnd.getrandbits(16) if i > 2 else 0))
+        for t in range(4):
+            await pw.mbx_recv(t)
+    await pw.wait_halt(0b1111, limit=600)
+    for t in range(4):
+        for r in range(8):
+            await pw.reg(t, r)
 
 
 # ------------------------------------------------- the host link: frames of any other length are not commands

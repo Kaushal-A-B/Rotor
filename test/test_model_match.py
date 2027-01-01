@@ -419,7 +419,7 @@ EXTRA_TESTS = [
     ("busy_with_stuffed_bit_owed", t_probe.test_busy_ends_after_the_owed_stuffed_bit_in_every_mode),
     ("csr_values_per_thread", t_probe.test_every_system_register_keeps_a_value_of_its_own_per_thread),
 ] + [("receiver_echo_" + c[0], getattr(t_probe, "test_receiver_echo_" + c[0])) for c in t_probe.rx_cases()] + [
-    ("serial_random_" + n, getattr(t_probe, "test_serial_unit_in_random_configurations_" + n)) for n in t_probe.FUZZ_SEEDS] + [
+    ("serial_random_" + n, getattr(t_probe, "test_serial_unit_in_random_configurations_" + n)) for n in list(t_probe.FUZZ_SEEDS) + list(t_probe.FUZZ_THREADS)] + [
     ("crc_wide_%d" % n, getattr(t_probe, "test_crc_unit_random_polynomials_and_every_count_%d" % n)) for n in t_probe.CRC_WIDE_SEEDS] + [
     ("pins_every_owner", t_probe.test_every_pin_is_driven_by_every_thread),
     ("program_sweep", t_probe.test_every_word_of_the_program_memory_is_executed),
@@ -429,7 +429,9 @@ EXTRA_TESTS = [
     ("host_ram_streaming", t_probe.test_host_ram_accesses_among_four_streaming_threads),
     ("idle_poison", t_probe.test_the_word_after_a_halt_does_nothing_while_the_thread_is_halted),
     ("pin_registers_readback", t_probe.test_pin_registers_read_back_after_every_thread_has_driven_every_pin),
-    ("sampled_pins", t_probe.test_sampled_pins_of_every_thread_against_random_pin_activity)] + [
+    ("sampled_pins", t_probe.test_sampled_pins_of_every_thread_against_random_pin_activity),
+    ("timing_configs", t_probe.test_every_thread_with_its_own_step_init_and_timing_configuration),
+    ("mailboxes_all_threads", t_probe.test_mailboxes_of_every_thread_carry_every_bit_both_ways)] + [
     ("carry_" + k, getattr(t_probe, "test_a_run_of_ones_before_stuffing_is_switched_on_" + k)) for k in t_probe.CARRY_CASES] + [
     ("comp_" + k, getattr(t_probe, "test_complement_pin_and_staged_outputs_" + k)) for k in t_probe.COMP_CASES]
 
