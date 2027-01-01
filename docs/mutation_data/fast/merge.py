@@ -20,7 +20,7 @@ def load(name):
 STAGES = ["first_pass", "shard16_pieces", "lost_shard_local", "deep_phase", "cocotb_suite", "new_traces_phase3", "deep_tail", "cocotb_tail",
           "probe_round1", "probe_round2", "probe_cocotb", "probe_round3", "probe_cocotb3",
           "probe_round4_resets", "probe_round4_fuzz", "probe_round4_crc", "probe_round4_miso", "probe_round4_flags", "probe_round4_reset_traces",
-          "probe_round4_carry", "probe_round4_comp", "probe_round4_poison", "probe_round4_host", "probe_round4_streaming", "probe_round4_deepresets", "probe_cocotb4"]
+          "probe_round4_carry", "probe_round4_comp", "probe_round4_poison", "probe_round4_host", "probe_round4_host2", "probe_round4_streaming", "probe_round4_deepresets", "probe_cocotb4"]
 stages = [s for s in STAGES if os.path.exists(os.path.join(here, s + ".jsonl.xz"))]
 rec = {}
 for st in stages:

@@ -58,10 +58,10 @@ Other entries count programs in their own way, so the numbers are not directly c
 |---|---|---|
 | Distinct firmware sources (`.pws`, no two the same) | **78**: 39 in `programs/`, 33 written by the blind agents, 6 by the held-out agents | `programs/`, `blind/`, `heldout/` |
 | Protocol decoders of sigrok with a test that drives the chip's pins into them | 104 of its 112 | [sigrok_accounting.md](sigrok_accounting.md) |
-| Recorded protocol runs replayed on the RTL and on the submitted netlist, compared with the model at every clock | **236** (116 blind-protocol runs, 120 runs of the chip's own firmware and probes), 104.1 million clocks; the host link's MISO is compared too in the 120 | `test/traces/`, [gatelevel-replay.md](gatelevel-replay.md) |
+| Recorded protocol runs replayed on the RTL and on the submitted netlist, compared with the model at every clock | **250** (116 blind-protocol runs, 134 runs of the chip's own firmware and probes), 107.1 million clocks; the host link's MISO is compared too in the 134 | `test/traces/`, [gatelevel-replay.md](gatelevel-replay.md) |
 | Real devices served from captures, with the chip as the device | 10 captures of 6 kinds of device (EDID EEPROMs, LAN8720A, 24AA025UID, DS1307, AD5258, MCP23017) | [device-emulation.md](device-emulation.md) |
 
-We did not reach twice the number of programs of the entry with the most, and we do not claim to: the 236 recorded runs and 78 firmware sources are what is there, and the
+We did not reach twice the number of programs of the entry with the most, and we do not claim to: the 250 recorded runs and 78 firmware sources are what is there, and the
 104 decoders is the measure that does not depend on how one counts a program.
 
 ### A new protocol, start to finish, and what it can and cannot do
@@ -106,7 +106,7 @@ In the last batch the blind agents needed between about a dozen and thirty tool 
 | Formal | SymbiYosys proofs of thread isolation, pin timing and reset values, by k-induction on a copy of the core with 16-word memories (not protocol correctness; [formal.md](formal.md)). A second proof checks every instruction against a specification written from the manual, with 38 wrong cores that must fail it ([isa-proof.md](isa-proof.md)) |
 | Timing proof for firmware | `tools/pwcheck.py` |
 | Gate level | simulation of the placed netlist in CI (`gl_test`), and a SAT proof that the routed netlist is the same circuit as the RTL, registers matched one to one, with a planted-fault control ([equivalence.md](equivalence.md)) |
-| Mutation testing | every one of the 7,190 mutants of the RTL (`tools/mutate_fast.py`, 42 operators) run in the cloud: 5,942 of the 6,308 mutants of the chip's code are caught (94.2%; 89.9% before the probes written from the survivors); of the 366 survivors 211 are proved equivalent (81 by a register-cut SAT proof, 63 more with the thread counters as one, 54 by a model checker on the host link, 13 for the SRAM macro's BIST pins) and 155 are neither caught nor proved equivalent, each with the reason I think it is the same circuit ([mutation.md](mutation.md)). The earlier unadapted random sample scored 50 of 60 (83%) |
+| Mutation testing | every one of the 7,190 mutants of the RTL (`tools/mutate_fast.py`, 42 operators) run in the cloud: 5,943 of the 6,308 mutants of the chip's code are caught (94.2%; 89.9% before the probes written from the survivors); of the 365 survivors 211 are proved equivalent (81 by a register-cut SAT proof, 63 more with the thread counters as one, 54 by a model checker on the host link, 13 for the SRAM macro's BIST pins) and 154 are neither caught nor proved equivalent, each with the reason I think it is the same circuit ([mutation.md](mutation.md)). The earlier unadapted random sample scored 50 of 60 (83%) |
 | Faults | all 67,792 stuck-at faults of the placed netlist: 92.6% change a pin in the recorded runs (95.5% of those that change the circuit; 65.9% before the probes), weak groups listed ([fault-campaign.md](fault-campaign.md)) |
 | Delays | the placed netlist with the layout's cell and wire delays, five protocols, three corners, 0 differences ([delay-sim.md](delay-sim.md)) |
 | Flow | Tiny Tapeout GDS, precheck, gate-level test and viewer all pass in CI; 8x4 tiles at 66.7 MHz |

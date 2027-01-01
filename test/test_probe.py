@@ -1294,6 +1294,33 @@ async def test_host_link_odd_frames_and_resets_in_the_middle_of_one(dut):
         await ClockCycles(clk, 40)
         st = await pw.stat()
         dut._log.info("RUN, reset %d clocks after CS_N rises: STAT %#06x", d, st)
+    # 5. a reset in the clock of the strobe of a program-memory write
+    for d in range(0, 9):
+        await reset_chip(pw)
+        await pw.load_asm(0, "loop:   addi r0, 1\n        jmp loop\n", {})
+        word = (0x01 << 24) | (0 << 16) | 0x0000           # WRI of word 0 := 0, a NOP in the place of the first instruction
+        pw.set_ui(CSN, 0)
+        await ClockCycles(clk, 4)
+        for i in range(32):
+            pw.set_ui(MOSI, (word >> (31 - i)) & 1)
+            pw.set_ui(SCK, 0)
+            await ClockCycles(clk, 6)
+            pw.set_ui(SCK, 1)
+            await ClockCycles(clk, 6)
+        pw.set_ui(SCK, 0)
+        await ClockCycles(clk, 4)
+        pw.set_ui(CSN, 1)
+        await ClockCycles(clk, d)
+        dut.rst_n.value = 0
+        await ClockCycles(clk, 1)
+        dut.rst_n.value = 1
+        await ClockCycles(clk, 20)
+        await pw.frame(0x0C, 0, 0)
+        await pw.run(0b0001)
+        await ClockCycles(clk, 200)
+        r0 = await pw.reg(0, 0)
+        dut._log.info("WRI, reset %d clocks after CS_N rises: r0 after 200 clocks %d", d, r0)
+        # (what r0 is depends on whether the strobe came before the reset reached the core, which it does from about two clocks on: no assertion, the recorded run is what is compared)
     export_trace(pw, "host_link_odd_frames")
 
 
@@ -1717,6 +1744,94 @@ async def test_every_pin_as_the_pin_that_restarts_the_bit_clock(dut):
                 continue
             await pw.reg(0, 6)
             await pw.reg(0, 7)
+
+
+# ------------------------------------------------- the registers that can be read back, written with random 16-bit words on every thread
+READBACK_PROBE = """
+        csrr r1, TID
+        shli r1, 6
+        csrw r1, DADDR
+        ldi  r4, 5
+round:
+        csrr r2, DATA
+        csrw r2, INIT
+        csrr r3, INIT
+        xor  r6, r3
+        add  r7, r3
+        csrr r2, DATA
+        csrw r2, TXCFG
+        csrr r3, TXCFG
+        xor  r6, r3
+        add  r7, r3
+        csrr r2, DATA
+        csrw r2, RXCFG
+        csrr r3, RXCFG
+        xor  r6, r3
+        add  r7, r3
+        csrr r2, DATA
+        csrw r2, SCFG
+        csrr r3, SCFG
+        xor  r6, r3
+        add  r7, r3
+        csrr r2, DATA
+        csrw r2, TCFG
+        csrr r3, TCFG
+        xor  r6, r3
+        add  r7, r3
+        csrr r2, DATA
+        csrw r2, CRCN
+        csrr r3, CRCN
+        xor  r6, r3
+        add  r7, r3
+        csrr r2, DATA
+        csrw r2, CRCPL
+        csrr r3, CRCPL
+        xor  r6, r3
+        add  r7, r3
+        csrr r2, DATA
+        csrw r2, CRCPH
+        csrr r3, CRCPH
+        xor  r6, r3
+        add  r7, r3
+        csrr r2, DATA
+        csrw r2, CRCSL
+        csrr r3, CRCSL
+        xor  r6, r3
+        add  r7, r3
+        csrr r2, DATA
+        csrw r2, CRCSH
+        csrr r3, CRCSH
+        xor  r6, r3
+        add  r7, r3
+        csrr r2, DATA
+        csrw r2, STEPL
+        csrr r3, STEPL
+        xor  r6, r3
+        add  r7, r3
+        csrr r2, DATA
+        csrw r2, STEPH
+        csrr r3, STEPH
+        xor  r6, r3
+        add  r7, r3
+        djnz r4, round
+        halt
+"""
+
+
+@cocotb.test(**skip_gl)
+async def test_every_register_that_reads_back_with_random_words_on_every_thread(dut):
+    pw = await start(dut)
+    rnd = random.Random(79)
+    await pw.load_asm(0, READBACK_PROBE, {})
+    for t in range(4):
+        for i in range(60):
+            await pw.ram_write(64 * t + i, rnd.getrandbits(16))
+        await pw.frame(0x0C, t, 0)
+    await pw.run(0b1111)
+    await pw.wait_halt(0b1111, limit=600)
+    for t in range(4):
+        for reg in range(8):
+            await pw.reg(t, reg)
 
 
 # ------------------------------------------------- the host link: frames of any other length are not commands

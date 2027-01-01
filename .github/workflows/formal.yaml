@@ -123,3 +123,16 @@ jobs:
           path: |
             formal/timing.log
             formal/timing_mutants.log
+
+  # Two small proofs behind the mutation campaign (docs/mutation.md): the SRAM macro's BIST pins reach nothing while BIST is off, and the host link never gives a command strobe within
+  # 32 clocks of a reset or of the previous strobe (ABC's property-directed reachability on the RTL, for any input pins).
+  mutation-proofs:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y yosys
+      - name: SRAM macro tie-offs
+        run: docs/mutation_data/prove_macro_tieoffs.sh | tee macro.log && grep -q '^PROVED$' macro.log
+      - name: Host link command spacing
+        run: docs/mutation_data/prove_host_spacing.sh | tee spacing.log && grep -q '^PROVED$' spacing.log

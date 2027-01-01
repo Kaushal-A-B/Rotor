@@ -1,8 +1,8 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=5: the 2,900 stuck-at faults that the stages so far did not detect and that are not proved redundant (campaign/fault_survivors9.txt) against the 22 runs of the last three
-# rounds (tools/gl_fast/round789_traces.lst; the last nine are new: eight more random programs that use every word of the program memory, and every pin as the pin that restarts a thread's bit clock)
+# PHASE=5: the 2,900 stuck-at faults that the stages so far did not detect and that are not proved redundant (campaign/fault_survivors9.txt; the same as the run before, which is still
+# going) against one more run (tools/gl_fast/round10_traces.lst: every register that reads back, written with random 16-bit words on every thread)
 PHASE=5
-FDEEP_CHUNKS=9
-FDEEP_PER=330
+FDEEP_CHUNKS=4
+FDEEP_PER=730
 FDEEP_IDS=campaign/fault_survivors9.txt
-FAULT_TRACES=tools/gl_fast/round789_traces.lst
+FAULT_TRACES=tools/gl_fast/round10_traces.lst

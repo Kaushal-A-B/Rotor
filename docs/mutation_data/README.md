@@ -11,6 +11,10 @@ Raw results of the mutation campaigns described in `docs/mutation.md`, so that t
 | `mutant_src.py` | writes the source files of one mutant (`mutant_src.py campaign3.json ID OUTDIR`) |
 | `summarize.py`, `equiv_batch.sh`, `modeldiff.py` | the final tables from the result file; the equivalence check of several mutants; what a failed proof differs in |
 | `prove_equiv.sh` | proves a mutant equal to, or fails to prove it equal to, the original RTL with Yosys |
+| `prove_macro_tieoffs.sh` | the SRAM macro's BIST pins reach nothing while `A_BIST_EN` is tied low (Yosys, on the macro's behavioural model): the mutants of their tie-offs are the same circuit |
+| `prove_host_spacing.sh` | the host link gives no command strobe within 32 clocks of a reset or of the previous strobe, for any input pins (ABC's PDR): the one assumption that the model-checker proofs of `tools/host_equiv.py` and `tools/core_equiv.py` take from outside the module |
+| `classify_open.py` | sorts the mutants that nothing killed and nothing proved equivalent by the reason I think each is the same circuit |
+| `fast/equiv_host_model.jsonl.xz`, `fast/equiv_macro.jsonl.xz` | the verdicts of `tools/host_equiv.py` and of the macro tie-off proof, read by `fast/merge.py` |
 
 The first two campaigns (40 mutants, seed 1; 30 mutants, seed 2) were run on earlier RTL with the first version of `tools/mutate.py`
 (15 operators, a different candidate pool), and their raw records were not kept. They cannot be regenerated from a seed: the RTL and the

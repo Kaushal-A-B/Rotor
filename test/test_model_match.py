@@ -434,6 +434,7 @@ EXTRA_TESTS = [
     ("timing_configs", t_probe.test_every_thread_with_its_own_step_init_and_timing_configuration),
     ("mailboxes_all_threads", t_probe.test_mailboxes_of_every_thread_carry_every_bit_both_ways),
     ("pin_values_readback", t_probe.test_every_pin_register_of_every_thread_written_with_random_words_and_read_back),
+    ("register_readback", t_probe.test_every_register_that_reads_back_with_random_words_on_every_thread),
     ("sampled_pins_host", t_probe.test_sampled_pins_with_the_host_link_pins_moving_too)] + [
     ("txn_" + k, getattr(t_probe, "test_every_transmit_count_from_1_to_31_" + k)) for k in t_probe.TXN_CASES] + [
     ("program_sweep_%d" % n, getattr(t_probe, "test_every_word_of_the_program_memory_is_executed_again_%d" % n)) for n in t_probe.SWEEP_SEEDS] + [
