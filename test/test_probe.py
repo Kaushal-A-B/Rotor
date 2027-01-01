@@ -549,12 +549,11 @@ busy:
 """
 
 
-@cocotb.test(**skip_gl)
-async def test_every_word_of_the_program_memory_is_executed(dut):
+async def program_sweep(dut, seed):
     pw = await start(dut)
     period = 150
     await pw.own_pins({t: t for t in range(4)})
-    blocks = program_sweep_source(5)
+    blocks = program_sweep_source(seed)
     src = ""
     for t in range(4):
         src += "t%d:\n" % t + "\n".join(blocks[t]) + "\n        jmp dump\n"
@@ -568,6 +567,25 @@ async def test_every_word_of_the_program_memory_is_executed(dut):
     await pw.wait_halt(0b1111, limit=2500)
     for t in range(4):
         assert len(pw.edges(t)) >= 4, f"thread {t}: nothing came out of its pin"
+
+
+@cocotb.test(**skip_gl)
+async def test_every_word_of_the_program_memory_is_executed(dut):
+    await program_sweep(dut, 5)
+
+
+def make_sweep_test(seed):
+    async def run(dut):
+        await program_sweep(dut, seed)
+    run.__name__ = run.__qualname__ = "test_every_word_of_the_program_memory_is_executed_again_%d" % seed
+    run.__doc__ = "another random program of 160 words (seed %d): the same words hold other instructions, so other bits of them are used" % seed
+    return cocotb.test(**skip_gl)(run)
+
+
+SWEEP_SEEDS = (6, 7, 8, 9, 10, 11, 12, 13)
+for _n in SWEEP_SEEDS:
+    globals()["test_every_word_of_the_program_memory_is_executed_again_%d" % _n] = make_sweep_test(_n)
+del _n
 
 
 @cocotb.test(**skip_gl)
@@ -1619,6 +1637,86 @@ TXN_CASES = {"plain": (0, 1), "nrzi_stuff": (1 | 4, 2), "manchester": (2, 3)}
 for _k, (_c, _s) in TXN_CASES.items():
     globals()["test_every_transmit_count_from_1_to_31_" + _k] = make_txn_test(_k, _c, _s)
 del _k, _c, _s
+
+
+# ------------------------------------------------- every pin as the pin that restarts a thread's bit clock
+RESYNC_PROBE = """
+        csrr r1, TID
+        shli r1, 4
+        addi r1, 8
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        ldi  r0, {tcfg}
+        csrw r0, TCFG           ; the timing unit restarts on an edge of the chosen pin
+        ldi  r4, 30
+step:   sync
+        xori r2, 1
+        ldi  r3, 1
+        ldi  r5, 8
+        csrr r1, TID
+        add  r5, r1
+dbl:    shli r3, 1
+        addi r5, -1
+        tz   r5
+        bf   dbl
+        tz   r2
+        bt   low
+        csrw r3, TOUT
+        jmp  cont
+low:    ldi  r0, 0
+        csrw r0, TOUT
+cont:   djnz r4, step
+        csrr r6, TCFG
+        csrr r7, TSTAT
+        halt
+"""
+
+
+@cocotb.test(**skip_gl)
+async def test_every_pin_as_the_pin_that_restarts_the_bit_clock(dut):
+    from pwtb import SCK, MOSI, CSN
+    pw = await start(dut)
+    rnd = random.Random(73)
+    await pw.own_pins({8 + t: t for t in range(4)})
+    await pw.load_asm(0, RESYNC_PROBE.format(tcfg=0), step_defs(300))
+    for pin in range(16):
+        for edges in (0x10, 0x20, 0x30):
+            await pw.frame(0x03, 0, 0)
+            await pw.frame(0x04, 0, 0xF)
+            await pw.load_asm(0, RESYNC_PROBE.format(tcfg=(0x40 | 0x80 | edges | pin)), step_defs(300))
+            await pw.frame(0x0C, 1, 0)
+            await pw.frame(0x0C, 2, 0)
+            await pw.frame(0x0C, 3, 0)
+            await pw.run(0b0001)
+            lvl = 0
+            for _ in range(26):
+                await ClockCycles(dut.clk, rnd.randrange(40, 700))
+                lvl ^= 1
+                if pin < 5:
+                    pw.set_ui(pin, lvl)
+                elif pin == 5:                 # SCK only while CS_N is high (and it ends low): no frame can be counted
+                    pw.set_ui(SCK, lvl)
+                elif pin == 6:
+                    pw.set_ui(MOSI, lvl)
+                elif pin == 7:                 # CS_N only while SCK is low
+                    pw.set_ui(CSN, lvl)
+                else:
+                    pw.set_uio(pin - 8, lvl)
+                if pin not in (5, 6, 7) and not (await pw.stat()) & 1:      # (the host's own frames use those three pins)
+                    break
+            pw.set_ui(SCK, 0)
+            pw.set_ui(CSN, 1)
+            await ClockCycles(dut.clk, 40)
+            try:
+                await pw.wait_halt(0b0001, limit=40)
+            except AssertionError:
+                dut._log.warning("pin %d, edges %#x: the thread is still waiting for a tick", pin, edges)
+                await pw.frame(0x03, 0, 0)
+                continue
+            await pw.reg(0, 6)
+            await pw.reg(0, 7)
 
 
 # ------------------------------------------------- the host link: frames of any other length are not commands

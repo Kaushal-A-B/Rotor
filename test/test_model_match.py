@@ -423,6 +423,7 @@ EXTRA_TESTS = [
     ("crc_wide_%d" % n, getattr(t_probe, "test_crc_unit_random_polynomials_and_every_count_%d" % n)) for n in t_probe.CRC_WIDE_SEEDS] + [
     ("pins_every_owner", t_probe.test_every_pin_is_driven_by_every_thread),
     ("program_sweep", t_probe.test_every_word_of_the_program_memory_is_executed),
+    ("resync_pins", t_probe.test_every_pin_as_the_pin_that_restarts_the_bit_clock),
     ("tstat_write", t_probe.test_a_write_to_tstat_clears_the_flags_it_names),
     ("sus_rxcfg_write", t_probe.test_a_write_to_sus_or_rxcfg_clears_receiver_flags),
     ("clrlate", t_probe.test_the_hosts_clrlate_clears_the_flags_it_names),
@@ -435,6 +436,7 @@ EXTRA_TESTS = [
     ("pin_values_readback", t_probe.test_every_pin_register_of_every_thread_written_with_random_words_and_read_back),
     ("sampled_pins_host", t_probe.test_sampled_pins_with_the_host_link_pins_moving_too)] + [
     ("txn_" + k, getattr(t_probe, "test_every_transmit_count_from_1_to_31_" + k)) for k in t_probe.TXN_CASES] + [
+    ("program_sweep_%d" % n, getattr(t_probe, "test_every_word_of_the_program_memory_is_executed_again_%d" % n)) for n in t_probe.SWEEP_SEEDS] + [
     ("carry_" + k, getattr(t_probe, "test_a_run_of_ones_before_stuffing_is_switched_on_" + k)) for k in t_probe.CARRY_CASES] + [
     ("comp_" + k, getattr(t_probe, "test_complement_pin_and_staged_outputs_" + k)) for k in t_probe.COMP_CASES]
 
