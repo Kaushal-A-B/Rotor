@@ -16,7 +16,8 @@ the pin numbers are those of `gl_data/faults/faults.tsv.xz`).
 | 2. the faults stage 1 missed, against the 58 runs of the chip's own protocol firmware and two blind runs that use the CRC (run 52081069210) | 43,409 | 20,266 (46.7% of these) |
 | 3. the faults stages 1 and 2 missed, against the 13 recorded runs of the probes written from them (`test/test_probe.py`, run 52758470221; three of its 20 chunks did not finish, their faults are in stage 4) | 21,072 (the 2,071 that equal the fault-free circuit are not run) | 7,533 (42.4% of the 17,772 that finished) |
 | 4. what was left (13,539: 10,239 undetected after stage 3, 3,300 not finished) against 16 recorded runs (the 13, a transmitter-busy probe, an updated CRC probe, a host-link probe and a run in which every system register holds its own value; run 52783833215) | 13,539 | 4,658 (34.4%) |
-| **together** | 67,792 | **56,840 (83.8%)** |
+| 5. the 8,855 that change the circuit and were still undetected (stage 1 to 4 left 10,952; less the 2,071 on tie cells and 26 that no input can expose, below) against the 90 recorded runs of the chip's own firmware and probes, **whose outputs now include MISO**: the runs of stage 2 compared again, the probes of stage 3 and 4 too, and the new ones of 1 January (run 53039752775) | 8,855 | S5DET (S5PCT of those that finished) |
+| **together** | 67,792 | **TOTDET (TOTPCT)** |
 
 By kind of cell:
 

@@ -1,20 +1,8 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=5: the 5,736 stuck-at faults that the 90 recorded runs of the last stage did not detect (campaign/fault_survivors5.txt) against the 8 runs written from what was still weak
-# (tools/gl_fast/round6_traces.lst: the pin registers read back over MISO, the sampled pins, eight more random configurations of the serial unit)
-# PHASE=2,7: see docs/mutation.md (the mutants that no test killed: deeper random runs with resets, and the model checker)
-PHASE=2,5,7
-FDEEP_CHUNKS=16
-FDEEP_PER=360
-FDEEP_IDS=campaign/fault_survivors5.txt
-FAULT_TRACES=tools/gl_fast/round6_traces.lst
-DEEP_IDS=campaign/alive_mutants.txt
-DEEP_SHARDS=12
-DEEP_GEN=3
-DEEP_SEEDS=24
-DEEP_SEEDBASE=9001
-DEEP_CLOCKS=3000000
-SEQ_SHARDS=12
-SEQ_PROCS=4
-SEQ_TIMEOUT=5400
-SEQ_CORE_IDS=campaign/seq_core_ids.txt
-SEQ_HOST_IDS=campaign/seq_host_ids.txt
+# PHASE=5: the 250 stuck-at faults of the chunk of the 1 January run that did not finish (campaign/fault_survivors6.txt) against all 112 recorded runs of the chip's own firmware
+# and probes (tools/gl_fast/app_traces.lst), in chunks of 50
+PHASE=5
+FDEEP_CHUNKS=5
+FDEEP_PER=50
+FDEEP_IDS=campaign/fault_survivors6.txt
+FAULT_TRACES=tools/gl_fast/app_traces.lst

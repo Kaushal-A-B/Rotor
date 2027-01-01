@@ -20,7 +20,7 @@ def load(name):
 STAGES = ["first_pass", "shard16_pieces", "lost_shard_local", "deep_phase", "cocotb_suite", "new_traces_phase3", "deep_tail", "cocotb_tail",
           "probe_round1", "probe_round2", "probe_cocotb", "probe_round3", "probe_cocotb3",
           "probe_round4_resets", "probe_round4_fuzz", "probe_round4_crc", "probe_round4_miso", "probe_round4_flags", "probe_round4_reset_traces",
-          "probe_round4_carry", "probe_round4_comp", "probe_round4_poison", "probe_cocotb4"]
+          "probe_round4_carry", "probe_round4_comp", "probe_round4_poison", "probe_round4_host", "probe_round4_streaming", "probe_round4_deepresets", "probe_cocotb4"]
 stages = [s for s in STAGES if os.path.exists(os.path.join(here, s + ".jsonl.xz"))]
 rec = {}
 for st in stages:
@@ -37,7 +37,7 @@ valid = c["killed"] + c["survived"]
 print("mutants %d; invalid (do not build) %d; valid %d; killed %d (%.1f%%); survivors %d" % (len(rec), c["invalid"], valid, c["killed"], 100.0 * c["killed"] / valid, c["survived"]))
 print("killed by stage:", dict(collections.Counter(r["by"] for r in rec.values() if r["status"] == "killed")))
 eq = {}
-files = sys.argv[1:] or [os.path.join(here, f) for f in ("equiv.jsonl.xz", "equiv_macro.jsonl.xz") if os.path.exists(os.path.join(here, f))]
+files = sys.argv[1:] or [os.path.join(here, f) for f in ("equiv.jsonl.xz", "equiv_macro.jsonl.xz", "equiv_host_model.jsonl.xz") if os.path.exists(os.path.join(here, f))]
 for fn in files:
     for l in (lzma.open(fn, "rt") if fn.endswith(".xz") else open(fn)):
         r = json.loads(l)

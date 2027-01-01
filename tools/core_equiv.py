@@ -9,10 +9,12 @@ data memory's read data are free inputs too, the same for both: anything a memor
 trigger is 1 when the two differ at a clock in what the rest of the chip can see: the output pins and their enables, the late-read strobe, the answer to a host read when there is a
 strobe, and what the core asks of the two memories (enable, write, address, data).
 
-Two assumptions about the environment are built in, and are the only things the proof takes from outside the core: rst_n is low for the first two clocks (the chip's reset synchroniser makes it so), and the host link gives a command strobe only if at least 32 clocks have passed
-since the last reset and since the last strobe (a frame is 32 SCK edges, and an SCK edge takes the link two clocks to see). tools/host_equiv.py checks the first half on the host link's own
-RTL (docs/mutation_data/prove_host_spacing.sh); a violation of the assumption is remembered, and from then on trigger stays 0, so a proof holds for every input sequence the host link can produce.
-EQUIVALENT: no such input sequence separates the mutant from the original. NOT-EQUIVALENT: a sequence does (its length is printed; if it is a stimulus the host link can produce, a test with it kills the mutant). UNKNOWN: out of time.
+Two assumptions about the environment are built in, and are the only things the proof takes from outside the core: rst_n is low for the first two clocks (the chip's reset synchroniser
+makes it so), and the host link gives a command strobe only if at least 32 clocks have passed since the last reset and since the last strobe (a frame is 32 SCK edges; proved on the
+host link's own RTL by docs/mutation_data/prove_host_spacing.sh). A violation of either is remembered, and from then on trigger stays 0, so a proof holds for every input sequence
+the chip's pins can produce.
+EQUIVALENT: no such input sequence separates the mutant from the original. NOT-EQUIVALENT: a sequence does (its length is printed; the memories' read data are free, so a sequence may need data the chip's memories would not return: check it on the chip before calling the mutant killable). UNKNOWN: out of time.
+Not run on the whole core with success before: with the memories cut out it still has about 4,500 flip-flops and the checker did not finish on the first mutant in 25 minutes; docs/mutation.md says what the cloud runs of it gave.
 """
 import argparse, json, os, re, shutil, subprocess, sys, time
 

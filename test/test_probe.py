@@ -744,7 +744,7 @@ STREAM_PROBE = """
         csrr r1, TID
         shli r1, 6
         csrw r1, DADDR
-        ldi  r5, 100
+        li   r5, 2500           ; long enough to still be running when the host's last access comes
 loop:   csrr r2, DATA           ; the pointer moves on by one
         add  r3, r2
         xor  r4, r2
@@ -763,6 +763,19 @@ async def test_host_ram_accesses_among_four_streaming_threads(dut):
         for i in range(64):
             await pw.ram_write(64 * t + i, rnd.getrandbits(16))
         await pw.frame(0x0C, t, 0)
+    collisions = []
+
+    async def watch():
+        from cocotb.triggers import RisingEdge
+        core = dut.user_project.core
+        while True:
+            await RisingEdge(dut.clk)
+            try:
+                if int(core.d_repl1.value):
+                    collisions.append(pw.cycle)
+            except (ValueError, AttributeError):
+                pass
+    cocotb.start_soon(watch())
     await pw.run(0b1111)
     for _ in range(50):
         await ClockCycles(dut.clk, rnd.randrange(0, 60))
@@ -771,12 +784,14 @@ async def test_host_ram_accesses_among_four_streaming_threads(dut):
             await pw.ram_write(a, rnd.getrandbits(16))
         else:
             await pw.ram_read(a)
-    await pw.wait_halt(0b1111, limit=800)
+    await pw.wait_halt(0b1111, limit=2500)
     for t in range(4):
         for r in range(1, 6):
             await pw.reg(t, r)
     for a in range(0, 256, 3):
         await pw.ram_read(a)
+    dut._log.info("a host access met a thread's data access in the same clock %d times", len(collisions))
+    assert len(collisions) >= 3, "the host's accesses never met a thread's"
 
 
 # ------------------------------------------------- resets in the middle of host frames and of running programs: run on the chip alone (the model has no reset in the middle)
