@@ -284,7 +284,8 @@ def make_fuzz_test(name, seeds):
     return cocotb.test(**skip_gl)(run)
 
 
-FUZZ_SEEDS = {"a": (11, 12, 13, 14), "b": (21, 22, 23, 24), "c": (31, 32, 33, 34), "d": (41, 42, 43, 44)}
+FUZZ_SEEDS = {"a": (11, 12, 13, 14), "b": (21, 22, 23, 24), "c": (31, 32, 33, 34), "d": (41, 42, 43, 44),
+              "e": (51, 52, 53, 54), "f": (61, 62, 63, 64), "g": (71, 72, 73, 74), "h": (81, 82, 83, 84), "i": (91, 92, 93, 94), "j": (101, 102, 103, 104)}
 for _n, _s in FUZZ_SEEDS.items():
     globals()["test_serial_unit_in_random_configurations_" + _n] = make_fuzz_test(_n, _s)
 del _n, _s
@@ -1255,6 +1256,77 @@ async def test_host_link_odd_frames_and_resets_in_the_middle_of_one(dut):
         st = await pw.stat()
         dut._log.info("RUN, reset %d clocks after CS_N rises: STAT %#06x", d, st)
     export_trace(pw, "host_link_odd_frames")
+
+
+# ------------------------------------------------- the same pin probes, and what the threads read back of their own pin registers, read by the host over MISO
+@cocotb.test(**skip_gl)
+async def test_pin_registers_read_back_after_every_thread_has_driven_every_pin(dut):
+    pw = await start(dut)
+    period = 200
+    rnd = random.Random(29)
+    await pw.load_asm(0, PIN_PROBE, step_defs(period))
+    for r in range(4):
+        await pw.frame(0x03, 0, 0)
+        await pw.frame(0x04, 0, 0xF)
+        await pw.own_pins({p: ((p // 2) + r) % 4 for p in range(16) if p != 7})
+        for t in range(4):
+            for i in range(24 * 4):
+                await pw.ram_write(64 * t + i, rnd.getrandbits(16))
+            await pw.frame(0x0C, t, 0)
+        await pw.run(0b1111)
+        await pw.wait_halt(0b1111, limit=1500)
+        for t in range(4):
+            for reg in range(8):
+                await pw.reg(t, reg)          # r5, r6, r7 hold the POUT, POE and TOE the thread read back at its last step
+
+
+# ------------------------------------------------- the pins as the timing unit sampled them
+SMP_PROBE = """
+        csrr r1, TID
+        shli r1, 4
+        csrw r1, TXCFG
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        ldi  r0, T_RUN
+        csrw r0, TCFG
+        ldi  r4, 40
+step:   sync
+        csrr r2, SMP            ; the sixteen pins at this tick
+        xor  r3, r2
+        add  r5, r2
+        csrr r1, PINS           ; and the synchronised pins at this moment
+        xor  r6, r1
+        shli r6, 1
+        add  r7, r1
+        djnz r4, step
+        halt
+"""
+
+
+@cocotb.test(**skip_gl)
+async def test_sampled_pins_of_every_thread_against_random_pin_activity(dut):
+    pw = await start(dut)
+    rnd = random.Random(41)
+    await pw.own_pins({t: t for t in range(4)})
+    await pw.load_asm(0, SMP_PROBE, step_defs(97))
+    for t in range(4):
+        await pw.frame(0x0C, t, 0)
+    await pw.run(0b1111)
+    for _ in range(300):
+        await ClockCycles(dut.clk, rnd.randrange(5, 60))
+        b = rnd.randrange(13)
+        if b < 5:
+            pw.set_ui(b, rnd.getrandbits(1))
+        else:
+            pw.set_uio(b - 5, rnd.getrandbits(1))
+        if not (await pw.stat()) & 0xF:
+            break
+    await pw.wait_halt(0b1111, limit=800)
+    for t in range(4):
+        for reg in range(8):
+            await pw.reg(t, reg)
 
 
 # ------------------------------------------------- the host link: frames of any other length are not commands

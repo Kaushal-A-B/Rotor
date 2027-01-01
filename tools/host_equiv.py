@@ -6,9 +6,9 @@
 The module is small (about 120 flip-flops), so ABC's property-directed reachability (`pdr`, IC3) can decide the question for every input sequence, not only for the ones tried.
 Original and mutant are read as two copies of pw_host, joined with the same inputs, started from the all-zero state of the simulations, with reset (rst_n) an input like the others:
 any reset, at any time, with any state of the host link's pins. One output, `trigger`, is 1 when the two differ in what the rest of the chip can see:
-  * MISO, or the command strobe cmd_pulse; or
+  * MISO, or the command strobe cmd_pulse (a strobe of command 0 does not count: every use of cmd_pulse in src/pw_core.v is ANDed with a comparison of cmd with a nonzero command); or
   * the command, its address or its data, at a clock where either copy gives a strobe.
-rst_n is low for the first two clocks (the chip's reset synchroniser makes it so). rd_late, the core's late-read strobe, is an input like the others except that it is not allowed more than 5 clocks after a strobe of the original (the core raises it 3 clocks after a RAMR
+rst_n is low for the first two clocks (the chip's reset synchroniser makes it so). rd_valid, the core's answer 'this command reads', is 0 for command 0 (its case has no entry for it). rd_late, the core's late-read strobe, is an input like the others except that it is not allowed more than 5 clocks after a strobe of the original (the core raises it 3 clocks after a RAMR
 strobe and never otherwise); a sequence that does, and everything after it, is not counted.
 The registers cmd, cmd_addr and cmd_wdata are not compared when there is no strobe, because the core reads them only with a strobe or after one (the program memory's write strobe and
 the data memory's access run a clock or two behind it, on the values the strobe carried; the read multiplexer of the core is looked at only when a strobe or the late read strobe of a RAMR
@@ -33,13 +33,14 @@ WRAP = """module hm(input clk, input rst_n, input sck_i, input mosi_i, input csn
   always @(posedge clk) if (!rst_n) since <= 4'd15; else if (pg) since <= 4'd0; else if (since != 4'd15) since <= since + 4'd1;
   reg viol = 1'b0;
   reg [1:0] up = 2'd0;       // the chip's reset synchroniser holds the link in reset for its first two clocks
-  wire now = (rd_late && since > 4'd5) || (up != 2'd2 && rst_n);
+  wire now = (rd_late && since > 4'd5) || (up != 2'd2 && rst_n) || (rd_valid && ((pg && cg == 8'h00) || (pm && cm == 8'h00)));
   always @(posedge clk) begin
     if (now) viol <= 1'b1;
     if (up != 2'd2) up <= up + 2'd1;
   end
   wire bad = viol | now;
-  assign trigger = ((mg != mm) | (pg != pm) | ((pg | pm) & ((cg != cm) | (ag != am) | (wg != wm)))) & ~bad;
+  wire eg = pg && cg != 8'h00, em = pm && cm != 8'h00;     // a strobe of command 0 does nothing in the core (every use of cmd_pulse is ANDed with a comparison with a nonzero command)
+  assign trigger = ((mg != mm) | (eg != em) | ((eg | em) & ((cg != cm) | (ag != am) | (wg != wm)))) & ~bad;
 endmodule
 """
 

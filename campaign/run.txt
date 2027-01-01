@@ -1,8 +1,12 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=2,7 on the 227 mutants (campaign/alive_mutants.txt) that no test killed and no proof settled (5 January: see docs/mutation.md):
-#   2  a deeper look: 24 random-program runs of 3,000,000 clocks with resets in the middle (DEEP_GEN=3) and the firmware runs, against each of them
-#   7  the 154 mutants of the core: can any input sequence tell them from the original? (model checker, tools/core_equiv.py; 12 shards of four proofs)
-PHASE=2,7
+# PHASE=5: the 5,736 stuck-at faults that the 90 recorded runs of the last stage did not detect (campaign/fault_survivors5.txt) against the 8 runs written from what was still weak
+# (tools/gl_fast/round6_traces.lst: the pin registers read back over MISO, the sampled pins, eight more random configurations of the serial unit)
+# PHASE=2,7: see docs/mutation.md (the mutants that no test killed: deeper random runs with resets, and the model checker)
+PHASE=2,5,7
+FDEEP_CHUNKS=16
+FDEEP_PER=360
+FDEEP_IDS=campaign/fault_survivors5.txt
+FAULT_TRACES=tools/gl_fast/round6_traces.lst
 DEEP_IDS=campaign/alive_mutants.txt
 DEEP_SHARDS=12
 DEEP_GEN=3

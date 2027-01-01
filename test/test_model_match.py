@@ -427,7 +427,9 @@ EXTRA_TESTS = [
     ("sus_rxcfg_write", t_probe.test_a_write_to_sus_or_rxcfg_clears_receiver_flags),
     ("clrlate", t_probe.test_the_hosts_clrlate_clears_the_flags_it_names),
     ("host_ram_streaming", t_probe.test_host_ram_accesses_among_four_streaming_threads),
-    ("idle_poison", t_probe.test_the_word_after_a_halt_does_nothing_while_the_thread_is_halted)] + [
+    ("idle_poison", t_probe.test_the_word_after_a_halt_does_nothing_while_the_thread_is_halted),
+    ("pin_registers_readback", t_probe.test_pin_registers_read_back_after_every_thread_has_driven_every_pin),
+    ("sampled_pins", t_probe.test_sampled_pins_of_every_thread_against_random_pin_activity)] + [
     ("carry_" + k, getattr(t_probe, "test_a_run_of_ones_before_stuffing_is_switched_on_" + k)) for k in t_probe.CARRY_CASES] + [
     ("comp_" + k, getattr(t_probe, "test_complement_pin_and_staged_outputs_" + k)) for k in t_probe.COMP_CASES]
 
