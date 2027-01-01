@@ -887,6 +887,376 @@ async def test_a_reset_keeps_the_data_memory_and_leaves_the_host_link_quiet(dut)
     export_trace(pw, "reset_keeps_memory")
 
 
+# ------------------------------------------------- a halted thread's slot fetches the word after its halt over and over: it must not do anything
+CSRS_ALL = ["STEPL", "STEPH", "INIT", "TCFG", "TSTAT", "TID", "MBXI", "MBXO", "MBXS", "PINS", "SMP", "POUT", "POE", "TOUT", "TOE", "TXD", "TXN", "TXCFG", "RXCFG", "RXD",
+            "SUS", "CRCPL", "CRCPH", "CRCSL", "CRCSH", "CRCN", "CRCIN", "SCFG", "DADDR", "DATA", "DATAN"]
+
+IDLE_SETUP = """
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        li   r0, 0x8000
+        csrw r0, INIT
+        li   r0, 0xA0
+        csrw r0, TCFG           ; the timing unit runs, falling edge restarts the bit clock
+        li   r0, 0x1101
+        csrw r0, RXCFG          ; receiver on
+        li   r0, 0x0024
+        csrw r0, TXCFG          ; plain levels, bit stuffing, pin 2
+        li   r0, 0x00C3
+        csrw r0, CRCPL
+        li   r0, 0xEDB8
+        csrw r0, CRCPH
+        li   r0, 0xFFFF
+        csrw r0, CRCSL
+        csrw r0, CRCSH
+        ldi  r0, 13
+        csrw r0, CRCN
+        ldi  r0, 40
+        csrw r0, DADDR
+        li   r5, 0xA5C3
+        li   r6, 0x0F69
+        li   r7, 0x1234
+        li   r4, 0x00FF
+        li   r3, 0xFFF3
+wait:   csrr r1, SUS            ; until the receiver has a full word (the host sends one now and one while the thread is halted: the second finds the first unread and sets the error flag)
+        tbit r1, 2
+        bf   wait
+        csrw r5, TXD
+        ldi  r2, 16
+        csrw r2, TXN            ; a word in the transmitter
+        csrw r6, MBXO
+"""
+
+IDLE_DUMP = """
+dump:   csrr r1, SUS
+        csrw r1, DATA
+        csrr r1, TSTAT
+        csrw r1, DATA
+        csrr r1, TXN
+        csrw r1, DATA
+        csrr r1, CRCSL
+        csrw r1, DATA
+        csrr r1, CRCSH
+        csrw r1, DATA
+        csrr r1, DADDR
+        csrw r1, DATA
+        csrr r1, MBXS
+        csrw r1, DATA
+        csrr r1, POUT
+        csrw r1, DATA
+        csrr r1, RXD
+        csrw r1, DATA
+        csrr r1, CRCN
+        csrw r1, DATA
+        csrr r1, SMP
+        csrw r1, DATA
+        csrr r1, TCFG
+        csrw r1, DATA
+        ret
+"""
+
+
+@cocotb.test(**skip_gl)
+async def test_the_word_after_a_halt_does_nothing_while_the_thread_is_halted(dut):
+    pw = await start(dut)
+    period = 150
+    rnd = random.Random(5)
+    word = [0] + [rnd.randint(0, 1) for _ in range(15)]
+    await pw.own_pins({2: 1})
+    for csr in CSRS_ALL:
+        for kind in ("csrw", "csrr"):
+            if kind == "csrr" and csr in ("DATA",):
+                pass
+            await pw.frame(0x03, 0, 0)
+            await pw.frame(0x04, 0, 0xF)
+            pw.set_ui(0, 1)
+            pw.set_ui(1, 1)
+            src = IDLE_SETUP + "        halt\n        %s r%d, %s\n        call dump\n        halt\n" % (kind, 5 if kind == "csrw" else 2, csr) + IDLE_DUMP
+            await pw.load_asm(1, src, step_defs(period))
+            await pw.run(0b0010)
+            await ClockCycles(dut.clk, 300)
+            for b in word:
+                pw.set_ui(0, b)
+                await ClockCycles(dut.clk, period)
+            pw.set_ui(0, 1)
+            await ClockCycles(dut.clk, 500)
+            await pw.wait_halt(0b0010, limit=300)         # the first halt, with the poison next
+            for b in [0] + [rnd.randint(0, 1) for _ in range(15)]:      # one more word while the thread is halted: the receiver still holds the first, so the error flag
+                pw.set_ui(0, b)                                       # is set again unless something has read the first one in the meantime
+                await ClockCycles(dut.clk, period)
+            pw.set_ui(0, 1)
+            await ClockCycles(dut.clk, 1500)               # the slot fetches it hundreds of times
+            await pw.run(0b0010)
+            await pw.wait_halt(0b0010, limit=300)
+            for a in range(40, 52):
+                await pw.ram_read(a)
+            for r in range(1, 8):
+                await pw.reg(1, r)
+            await pw.frame(0x04, 0, 0xF)
+
+
+# ------------------------------------------------- a run of ones sent before bit stuffing is switched on counts when it is
+CARRY_PROBE = """
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        ldi  r0, T_RUN
+        csrw r0, TCFG
+        li   r0, {cfg0}
+        csrw r0, TXCFG
+        li   r0, {scfg}
+        csrw r0, SCFG
+        li   r3, {w1}
+        li   r4, {w2}
+        call send3              ; two words with stuffing off
+        call send4
+        call send4
+        li   r0, {cfg1}
+        csrw r0, TXCFG          ; stuffing on: the ones already sent count
+        call send3
+        call send4
+        call send3
+        call send4
+        li   r0, {cfg2}
+        csrw r0, TXCFG
+        call send3
+        call send3
+busy:
+        csrr r0, SUS
+        tbit r0, 0
+        bt   busy
+        halt
+send3:
+        csrr r0, SUS
+        tbit r0, 1
+        bt   send3
+        csrw r3, TXD
+        ldi  r6, 16
+        csrw r6, TXN
+        ret
+send4:
+        csrr r0, SUS
+        tbit r0, 1
+        bt   send4
+        csrw r4, TXD
+        ldi  r6, 16
+        csrw r6, TXN
+        ret
+"""
+
+
+def make_carry_test(name, cfg0, cfg1, cfg2, scfg, w1, w2):
+    async def run(dut):
+        pw = await start(dut)
+        await pw.own_pins({2: 0, 3: 0})
+        await pw.load_asm(0, CARRY_PROBE.format(cfg0=cfg0, cfg1=cfg1, cfg2=cfg2, scfg=scfg, w1=w1, w2=w2), step_defs(60))
+        await pw.run(0b0001)
+        await pw.wait_halt(0b0001, limit=900)
+        assert len(pw.edges(2)) >= 2
+    run.__name__ = run.__qualname__ = "test_a_run_of_ones_before_stuffing_is_switched_on_" + name
+    return cocotb.test(**skip_gl)(run)
+
+
+# TXCFG: bits 1:0 mode (0 plain, 1 NRZI), 2 stuffing, 3 complement pin, 7:4 pin, 11:8 complement pin, 12 idle level
+CARRY_CASES = {
+    "usb6": (0x0021, 0x0025, 0x0021, 0, 0xFFFF, 0xFFFF),
+    "hdlc5": (0x0021, 0x0025, 0x0025, 1, 0xFFFF, 0xFFFE),
+    "plain": (0x0020, 0x0024, 0x0020, 0, 0xFFFF, 0xFFFF),
+    "can": (0x0020, 0x0024, 0x0020, 3, 0xFFFF, 0x0000),
+    "can_zero": (0x0020, 0x0024, 0x0020, 2, 0x0000, 0xFFFF),
+    "manchester": (0x0022, 0x0026, 0x0022, 0, 0xFFFF, 0xFFFF),
+}
+for _k, _v in CARRY_CASES.items():
+    globals()["test_a_run_of_ones_before_stuffing_is_switched_on_" + _k] = make_carry_test(_k, *_v)
+del _k, _v
+
+
+# ------------------------------------------------- the complement pin of the transmitter, its output enable, and a staged write (TOE) that copies what the transmitter left
+COMP_PROBE = """
+        li   r0, STEP_LO
+        csrw r0, STEPL
+        ldi  r0, STEP_HI
+        csrw r0, STEPH
+        ldi  r0, T_RUN
+        csrw r0, TCFG
+        li   r0, {cfg}
+        csrw r0, TXCFG
+        li   r3, {w1}
+        call send
+        li   r3, {w2}
+        call send
+busy:
+        csrr r0, SUS
+        tbit r0, 0
+        bt   busy
+        csrr r2, POUT           ; what the pins of this thread read back as
+        csrr r4, POE
+        csrr r5, TOUT
+        csrr r6, TOE
+        li   r1, {toe}
+        csrw r1, TOE            ; stage an output-enable write: at the next tick the staged outputs are copied to the pins with it
+        sync
+        sync
+        csrr r7, POUT
+        halt
+send:
+        csrr r0, SUS
+        tbit r0, 1
+        bt   send
+        csrw r3, TXD
+        ldi  r1, 16
+        csrw r1, TXN
+        ret
+"""
+
+
+def make_comp_test(name, cfgs):
+    async def run(dut):
+        pw = await start(dut)
+        await pw.own_pins({p: 0 for p in range(16) if p != 7})
+        rnd = random.Random(zlib.crc32(name.encode()))
+        for cfg, toe in cfgs:
+            await pw.frame(0x03, 0, 0)
+            await pw.frame(0x04, 0, 0xF)
+            await pw.load_asm(0, COMP_PROBE.format(cfg=cfg, toe=toe, w1=rnd.getrandbits(16) | 0x8001, w2=rnd.getrandbits(16)), step_defs(60))
+            await pw.run(0b0001)
+            await pw.wait_halt(0b0001, limit=600)
+            for r in (2, 4, 5, 6, 7):
+                await pw.reg(0, r)
+    run.__name__ = run.__qualname__ = "test_complement_pin_and_staged_outputs_" + name
+    return cocotb.test(**skip_gl)(run)
+
+
+# TXCFG: 1:0 mode, 2 stuffing, 3 complement pin on, 7:4 pin, 11:8 complement pin, 12 idle level, 13 Manchester polarity, 14 output enables on
+def _comp_cfgs():
+    out = {}
+    for mode in (0, 1, 2):
+        for stuff in (0, 1):
+            cfgs = []
+            for diff in (0, 1):
+                for oe in (0, 1):
+                    for toe in (0x0100, 0x0000, 0xFFFF):
+                        cfgs.append((mode | (stuff << 2) | (diff << 3) | (8 << 4) | (9 << 8) | (oe << 14) | (1 << 12 if mode == 1 else 0), toe))
+            out["m%d_s%d" % (mode, stuff)] = cfgs
+    return out
+
+
+COMP_CASES = _comp_cfgs()
+for _k, _v in COMP_CASES.items():
+    globals()["test_complement_pin_and_staged_outputs_" + _k] = make_comp_test(_k, _v)
+del _k, _v
+
+
+# ------------------------------------------------- frames that a host could send and that the other tests do not: SCK left high at the end, commands that do not exist, a reset in the middle of a frame
+async def fast_frame(pw, word, lead, half=6):
+    """The 32 clocks of a frame, CS_N already low, the first rising edge `lead` clocks from now."""
+    from pwtb import SCK, MOSI
+    clk = pw.dut.clk
+    pw.set_ui(MOSI, (word >> 31) & 1)
+    await ClockCycles(clk, lead)
+    for i in range(32):
+        pw.set_ui(MOSI, (word >> (31 - i)) & 1)
+        pw.set_ui(SCK, 1)
+        await ClockCycles(clk, half)
+        pw.set_ui(SCK, 0)
+        await ClockCycles(clk, half)
+
+
+@cocotb.test(**skip_gl)
+async def test_host_link_odd_frames_and_resets_in_the_middle_of_one(dut):
+    from pwtb import SCK, MOSI, CSN
+    pw = await start_rec(dut)
+    clk = dut.clk
+    mbxw = lambda v: (0x06 << 24) | (0 << 16) | v
+    # 1. SCK still high when CS_N rises
+    await pw.frame(0x04, 0, 0xF)
+    pw.set_ui(CSN, 0)
+    await ClockCycles(clk, 4)
+    for i in range(32):
+        pw.set_ui(MOSI, (mbxw(0x2BCD) >> (31 - i)) & 1)
+        pw.set_ui(SCK, 0)
+        await ClockCycles(clk, 6)
+        pw.set_ui(SCK, 1)
+        await ClockCycles(clk, 6)
+    await ClockCycles(clk, 4)
+    pw.set_ui(CSN, 1)
+    await ClockCycles(clk, 8)
+    pw.set_ui(SCK, 0)
+    await ClockCycles(clk, 20)
+    st = await pw.stat()
+    assert (st >> 8) & 1 == 1, f"a frame of 32 clocks is a command whatever level SCK is at when CS_N rises: STAT {st:#06x}"
+    await reset_chip(pw)                          # (the mailbox word of part 1 goes with it)
+    # 2. commands that do not exist (the high bit set on a real one, and the other unused numbers) change nothing
+    await pw.frame(0x03, 0, 0)
+    for a, w in enumerate((0x1111, 0x2222, 0x3333, 0x4444)):
+        await pw.ram_write(a, w)
+    await pw.frame(0x01, 0, 0x5555)             # a program word
+    cmds = [0x80 | c for c in range(0x10)] + list(range(0x10, 0x20)) + [0x20, 0x40, 0x7F, 0xFE, 0xFF]
+    for c in cmds:
+        await pw.frame(c, 1, 0xFFFF)
+        st = await pw.stat()
+        assert st == 0, f"command {c:#04x} that does not exist did something: STAT {st:#06x}"
+    st = await pw.stat()
+    assert st == 0, f"a command that does not exist did something: STAT {st:#06x}"
+    for a, w in enumerate((0x1111, 0x2222, 0x3333, 0x4444)):
+        assert await pw.ram_read(a) == w, f"data memory word {a} changed"
+    # 3. a reset in the middle of a frame, the host going on clocking: 32 clocks after the reset are a command when the first of them is not inside the link's first two clocks
+    for lead in range(0, 7):
+        for first in (0, 1):
+            await pw.frame(0x04, 0, 0xF)
+            pw.set_ui(CSN, 0)
+            pw.set_ui(SCK, 0)
+            await ClockCycles(clk, 4)
+            for i in range(10):
+                pw.set_ui(MOSI, i & 1)
+                pw.set_ui(SCK, 1)
+                await ClockCycles(clk, 6)
+                pw.set_ui(SCK, 0)
+                await ClockCycles(clk, 6)
+            if first:
+                pw.set_ui(SCK, 1)                 # the reset comes while SCK is high
+                await ClockCycles(clk, 3)
+            dut.rst_n.value = 0
+            await ClockCycles(clk, 1)
+            dut.rst_n.value = 1
+            pw.set_ui(SCK, 0)
+            await fast_frame(pw, mbxw(0x0100 + lead), lead)
+            await ClockCycles(clk, 4)
+            pw.set_ui(CSN, 1)
+            await ClockCycles(clk, 30)
+            st = await pw.stat()
+            dut._log.info("reset in a frame, first clock %d clocks after it (SCK high at reset %d): command %s", lead, first, "taken" if (st >> 8) & 1 else "not taken")
+    # 4. a reset in the clock of the strobe of a RUN: the thread must not start
+    await pw.frame(0x04, 0, 0xF)
+    await pw.load_asm(0, "loop:   addi r0, 1\n        jmp loop\n", {})
+    for d in range(0, 9):
+        await pw.frame(0x04, 0, 0xF)
+        # the frame by hand so that the reset can be timed from CS_N rising
+        word = (0x03 << 24) | 0x0001
+        pw.set_ui(CSN, 0)
+        await ClockCycles(clk, 4)
+        for i in range(32):
+            pw.set_ui(MOSI, (word >> (31 - i)) & 1)
+            pw.set_ui(SCK, 0)
+            await ClockCycles(clk, 6)
+            pw.set_ui(SCK, 1)
+            await ClockCycles(clk, 6)
+        pw.set_ui(SCK, 0)
+        await ClockCycles(clk, 4)
+        pw.set_ui(CSN, 1)
+        await ClockCycles(clk, d)
+        dut.rst_n.value = 0
+        await ClockCycles(clk, 1)
+        dut.rst_n.value = 1
+        await ClockCycles(clk, 40)
+        st = await pw.stat()
+        dut._log.info("RUN, reset %d clocks after CS_N rises: STAT %#06x", d, st)
+    export_trace(pw, "host_link_odd_frames")
+
+
 # ------------------------------------------------- the host link: frames of any other length are not commands
 PIN_FROM_RAM = """
         ldi  r1, 0

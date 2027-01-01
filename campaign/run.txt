@@ -1,9 +1,16 @@
 # Read by .github/workflows/campaign.yaml; a push of this file to v3 starts the campaign.
-# PHASE=5: the 8,855 stuck-at faults that nothing has detected yet and that are not the same circuit as the fault-free one (campaign/fault_survivors4.txt: the 10,952 undetected
-# after the probe rounds, less the 2,071 on tie cells at the level they hold anyway and the 26 that tools/gl_fast/fault_redundant.py proves no input and no register value can
-# expose) against the 90 recorded runs of the chip's own firmware and probes (tools/gl_fast/app_traces.lst), whose outputs now include MISO
-PHASE=5
-FDEEP_CHUNKS=36
-FDEEP_PER=250
-FDEEP_IDS=campaign/fault_survivors4.txt
-FAULT_TRACES=tools/gl_fast/app_traces.lst
+# PHASE=2,7 on the 227 mutants (campaign/alive_mutants.txt) that no test killed and no proof settled (5 January: see docs/mutation.md):
+#   2  a deeper look: 24 random-program runs of 3,000,000 clocks with resets in the middle (DEEP_GEN=3) and the firmware runs, against each of them
+#   7  the 154 mutants of the core: can any input sequence tell them from the original? (model checker, tools/core_equiv.py; 12 shards of four proofs)
+PHASE=2,7
+DEEP_IDS=campaign/alive_mutants.txt
+DEEP_SHARDS=12
+DEEP_GEN=3
+DEEP_SEEDS=24
+DEEP_SEEDBASE=9001
+DEEP_CLOCKS=3000000
+SEQ_SHARDS=12
+SEQ_PROCS=4
+SEQ_TIMEOUT=5400
+SEQ_CORE_IDS=campaign/seq_core_ids.txt
+SEQ_HOST_IDS=campaign/seq_host_ids.txt

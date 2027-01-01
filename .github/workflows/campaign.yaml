@@ -20,6 +20,7 @@ jobs:
       fdeep: ${{ steps.p.outputs.fdeep }}
       cc: ${{ steps.p.outputs.cc }}
       eq: ${{ steps.p.outputs.eq }}
+      seq: ${{ steps.p.outputs.seq }}
     steps:
       - uses: actions/checkout@v7
       - id: p
@@ -28,7 +29,7 @@ jobs:
           echo "phase=${PHASE:-1}" >> "$GITHUB_OUTPUT"
           # PHASE may list several phases ("3,5,6"): they run side by side
           echo "phases=,${PHASE:-1}," >> "$GITHUB_OUTPUT"
-          for k in "mut ${MUT_SHARDS:-1}" "fault ${FAULT_CHUNKS:-1}" "deep ${DEEP_SHARDS:-1}" "fdeep ${FDEEP_CHUNKS:-1}" "cc ${CC_SHARDS:-1}" "eq ${EQ_SHARDS:-1}"; do
+          for k in "mut ${MUT_SHARDS:-1}" "fault ${FAULT_CHUNKS:-1}" "deep ${DEEP_SHARDS:-1}" "fdeep ${FDEEP_CHUNKS:-1}" "cc ${CC_SHARDS:-1}" "eq ${EQ_SHARDS:-1}" "seq ${SEQ_SHARDS:-1}"; do
             set -- $k
             echo "$1=$(python3 -c "print(list(range($2)))")" >> "$GITHUB_OUTPUT"
           done
@@ -97,6 +98,41 @@ jobs:
           name: eq_${{ matrix.shard }}
           path: out/
 
+  # phase 7: for each mutant of the core or of the host link that nothing killed, can any input sequence tell it from the original? A model checker (ABC's property-directed
+  # reachability on a miter of the two) answers for every sequence from reset, with resets and memory contents arbitrary (tools/core_equiv.py, tools/host_equiv.py; the host link's
+  # command spacing that the core's proof assumes is proved in docs/mutation_data/prove_host_spacing.sh). Controls first: the original against itself must be EQUIVALENT, a mutant that the tests kill must not be.
+  seqeq:
+    needs: prepare
+    if: contains(needs.prepare.outputs.phases, ',7,')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.prepare.outputs.seq) }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y yosys python3-pip && yosys -V && docs/mutation_data/prove_host_spacing.sh
+      - name: Prove this shard of the survivors (four at a time)
+        run: |
+          grep -v '^#' campaign/run.txt > run.env; . ./run.env
+          mkdir -p out
+          P=${SEQ_PROCS:-4}; N=$((SEQ_SHARDS * P))
+          for q in $(seq 0 $((P - 1))); do
+            k=$(( ${{ matrix.shard }} * P + q ))
+            ( timeout 340m python3 tools/core_equiv.py ${SEQ_CORE_IDS:-campaign/seq_core_ids.txt} --shard $k/$N --timeout ${SEQ_TIMEOUT:-2400} --work $PWD/work/c$k --out out/core_$k.jsonl
+              timeout 100m python3 tools/host_equiv.py ${SEQ_HOST_IDS:-campaign/seq_host_ids.txt} --shard $k/$N --timeout ${SEQ_TIMEOUT:-2400} --work $PWD/work/h$k --out out/host_$k.jsonl ) &
+          done
+          wait
+      - name: Results
+        if: always()
+        run: cat out/*.jsonl | sed 's/^/R /'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: seq_${{ matrix.shard }}
+          path: out/
+
   fault:
     needs: prepare
     if: contains(needs.prepare.outputs.phases, ',1,')
@@ -142,12 +178,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y verilator g++ make
-      - name: The survivors of this shard against much longer random stimulus (8 random-program runs of 4,000,000 clocks, 16 firmware runs of 3,000,000)
+      - name: The survivors of this shard against much longer random stimulus (DEEP_SEEDS random-program runs of DEEP_CLOCKS clocks, and the firmware runs; DEEP_GEN=3 adds resets in the middle)
         run: |
           grep -v '^#' campaign/run.txt > run.env; . ./run.env
           mkdir -p gl/txt out && tar xJf test/traces/run_traces.tar.xz -C gl/txt
           T=$(head -n 16 tools/gl_fast/stage1.lst | tr '\n' ' ')
-          timeout 340m python3 tools/mutate_fast.py --run out/deep_${{ matrix.shard }}.jsonl --ids ${DEEP_IDS:-campaign/survivors.txt} --shard ${{ matrix.shard }}/$DEEP_SHARDS --shuffle --seed 5 --jobs 4 --work $PWD/work --nostage1 --seeds 8 --seedbase 301 --gen 2 --lockclocks 3000000 --fwtraces $T || true
+          timeout 340m python3 tools/mutate_fast.py --run out/deep_${{ matrix.shard }}.jsonl --ids ${DEEP_IDS:-campaign/survivors.txt} --shard ${{ matrix.shard }}/$DEEP_SHARDS --shuffle --seed 5 --jobs 4 --work $PWD/work --nostage1 --seeds ${DEEP_SEEDS:-8} --seedbase ${DEEP_SEEDBASE:-301} --gen ${DEEP_GEN:-2} --lockclocks ${DEEP_CLOCKS:-3000000} --fwtraces $T || true
       - name: Results
         if: always()
         run: sed 's/^/R /' out/deep_${{ matrix.shard }}.jsonl

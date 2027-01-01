@@ -426,7 +426,10 @@ EXTRA_TESTS = [
     ("tstat_write", t_probe.test_a_write_to_tstat_clears_the_flags_it_names),
     ("sus_rxcfg_write", t_probe.test_a_write_to_sus_or_rxcfg_clears_receiver_flags),
     ("clrlate", t_probe.test_the_hosts_clrlate_clears_the_flags_it_names),
-    ("host_ram_streaming", t_probe.test_host_ram_accesses_among_four_streaming_threads)]
+    ("host_ram_streaming", t_probe.test_host_ram_accesses_among_four_streaming_threads),
+    ("idle_poison", t_probe.test_the_word_after_a_halt_does_nothing_while_the_thread_is_halted)] + [
+    ("carry_" + k, getattr(t_probe, "test_a_run_of_ones_before_stuffing_is_switched_on_" + k)) for k in t_probe.CARRY_CASES] + [
+    ("comp_" + k, getattr(t_probe, "test_complement_pin_and_staged_outputs_" + k)) for k in t_probe.COMP_CASES]
 
 for _name, _t in EXTRA_TESTS:
     globals()["test_match_" + _name] = _make(_name, _t)
